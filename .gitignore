@@ -27,6 +27,3 @@ reports/*
 .vscode/
 .DS_Store
 Thumbs.db
-
-# test
-tests

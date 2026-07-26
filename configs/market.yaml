@@ -1,0 +1,10 @@
+# 第一版研究市场范围。内部时间一律使用 UTC。
+exchange: binance
+market_type: spot
+symbols:
+  - BTCUSDT
+  - ETHUSDT
+intervals:
+  - 5m
+  - 1h
+timezone: UTC

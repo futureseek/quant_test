@@ -1,0 +1,7 @@
+# 第一版：现货、单标的、K 线收盘后调仓。
+initial_cash: 10000.0
+quote_currency: USDT
+commission_rate: 0.001
+slippage_bps: 5.0
+allow_short: false
+rebalance_timing: next_bar_open

@@ -1,0 +1,3 @@
+max_position_fraction: 1.0
+max_daily_loss_fraction: 0.03
+max_drawdown_fraction: 0.15

@@ -1,0 +1,171 @@
+"""订单、成交与订单状态机领域模型。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+from uuid import uuid4
+
+from quant.core._validation import (
+    decimal_value,
+    require_non_blank,
+    require_non_negative,
+    require_positive,
+    require_utc,
+)
+from quant.core.intents import OrderSide
+
+
+class OrderType(StrEnum):
+    """订单类型；首版仅执行市价单。"""
+
+    MARKET = "market"
+    LIMIT = "limit"
+
+
+class OrderStatus(StrEnum):
+    """统一的内部订单状态。"""
+
+    NEW = "new"
+    ACCEPTED = "accepted"
+    PARTIALLY_FILLED = "partially_filled"
+    FILLED = "filled"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+TERMINAL_ORDER_STATUSES = frozenset(
+    {OrderStatus.FILLED, OrderStatus.REJECTED, OrderStatus.CANCELLED, OrderStatus.EXPIRED}
+)
+ALLOWED_ORDER_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
+    OrderStatus.NEW: frozenset({OrderStatus.ACCEPTED, OrderStatus.REJECTED, OrderStatus.CANCELLED}),
+    OrderStatus.ACCEPTED: frozenset(
+        {
+            OrderStatus.PARTIALLY_FILLED,
+            OrderStatus.FILLED,
+            OrderStatus.CANCELLED,
+            OrderStatus.EXPIRED,
+        }
+    ),
+    OrderStatus.PARTIALLY_FILLED: frozenset(
+        {
+            OrderStatus.PARTIALLY_FILLED,
+            OrderStatus.FILLED,
+            OrderStatus.CANCELLED,
+            OrderStatus.EXPIRED,
+        }
+    ),
+    OrderStatus.FILLED: frozenset(),
+    OrderStatus.REJECTED: frozenset(),
+    OrderStatus.CANCELLED: frozenset(),
+    OrderStatus.EXPIRED: frozenset(),
+}
+
+
+def validate_order_transition(current: OrderStatus, target: OrderStatus) -> None:
+    """验证订单状态转换；仅部分成交状态允许重复回报。"""
+    if target not in ALLOWED_ORDER_TRANSITIONS[current]:
+        raise ValueError(f"不允许订单状态从 {current} 转换为 {target}")
+
+
+@dataclass(frozen=True, slots=True)
+class Order:
+    """提交至 Gateway 的内部订单。"""
+
+    intent_id: str
+    symbol: str
+    side: OrderSide
+    quantity: Decimal
+    submitted_at: datetime
+    order_type: OrderType = OrderType.MARKET
+    client_order_id: str = ""
+    broker_order_id: str | None = None
+    status: OrderStatus = OrderStatus.NEW
+    filled_quantity: Decimal = Decimal("0")
+
+    def __post_init__(self) -> None:
+        require_non_blank(self.intent_id, "intent_id")
+        require_non_blank(self.symbol, "symbol")
+        require_utc(self.submitted_at, "submitted_at")
+        if not self.client_order_id:
+            object.__setattr__(self, "client_order_id", uuid4().hex)
+        require_non_blank(self.client_order_id, "client_order_id")
+        for field_name in ("quantity", "filled_quantity"):
+            converted = decimal_value(getattr(self, field_name), field_name)
+            object.__setattr__(self, field_name, converted)
+        require_positive(self.quantity, "quantity")
+        require_non_negative(self.filled_quantity, "filled_quantity")
+        if self.filled_quantity > self.quantity:
+            raise ValueError("filled_quantity 不得大于 quantity")
+        if self.status == OrderStatus.FILLED and self.filled_quantity != self.quantity:
+            raise ValueError("FILLED 订单的 filled_quantity 必须等于 quantity")
+
+
+@dataclass(frozen=True, slots=True)
+class OrderUpdate:
+    """Gateway 返回的订单状态变化。"""
+
+    client_order_id: str
+    status: OrderStatus
+    updated_at: datetime
+    broker_order_id: str | None = None
+    filled_quantity: Decimal = Decimal("0")
+    reason: str | None = None
+
+    def __post_init__(self) -> None:
+        require_non_blank(self.client_order_id, "client_order_id")
+        require_utc(self.updated_at, "updated_at")
+        converted = decimal_value(self.filled_quantity, "filled_quantity")
+        object.__setattr__(self, "filled_quantity", converted)
+        require_non_negative(converted, "filled_quantity")
+
+
+@dataclass(frozen=True, slots=True)
+class Fill:
+    """一笔已发生的成交。"""
+
+    client_order_id: str
+    symbol: str
+    side: OrderSide
+    quantity: Decimal
+    price: Decimal
+    fee: Decimal
+    filled_at: datetime
+    fill_id: str = ""
+    broker_order_id: str | None = None
+
+    def __post_init__(self) -> None:
+        for field_name in ("client_order_id", "symbol"):
+            require_non_blank(getattr(self, field_name), field_name)
+        require_utc(self.filled_at, "filled_at")
+        if not self.fill_id:
+            object.__setattr__(self, "fill_id", uuid4().hex)
+        require_non_blank(self.fill_id, "fill_id")
+        for field_name in ("quantity", "price", "fee"):
+            converted = decimal_value(getattr(self, field_name), field_name)
+            object.__setattr__(self, field_name, converted)
+        require_positive(self.quantity, "quantity")
+        require_positive(self.price, "price")
+        require_non_negative(self.fee, "fee")
+
+
+def apply_order_update(order: Order, update: OrderUpdate) -> Order:
+    """将合法更新应用到不可变订单，供未来 OrderManager 复用。"""
+    if order.client_order_id != update.client_order_id:
+        raise ValueError("订单与更新的 client_order_id 不一致")
+    validate_order_transition(order.status, update.status)
+    if update.updated_at < order.submitted_at:
+        raise ValueError("订单更新不得早于订单提交时间")
+    if update.filled_quantity < order.filled_quantity or update.filled_quantity > order.quantity:
+        raise ValueError("订单更新的 filled_quantity 非法")
+    if update.status == OrderStatus.FILLED and update.filled_quantity != order.quantity:
+        raise ValueError("FILLED 更新的 filled_quantity 必须等于 quantity")
+    return replace(
+        order,
+        status=update.status,
+        broker_order_id=update.broker_order_id or order.broker_order_id,
+        filled_quantity=update.filled_quantity,
+    )

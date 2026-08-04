@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 from abc import ABC
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from typing import Protocol
 
 from quant.core.events import Bar, Tick
 from quant.core.intents import Intent
 from quant.core.orders import Fill, OrderUpdate
 from quant.core.portfolio import PortfolioSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class BarDecision:
+    """一次 on_bar 调用产生的特征快照与交易意图。"""
+
+    intents: tuple[Intent, ...] = ()
+    features: Mapping[str, Decimal | None] = field(default_factory=dict)
 
 
 class StrategyContext(Protocol):
@@ -32,6 +42,7 @@ class CtaStrategy(ABC):
     """CTA 策略的统一生命周期；策略只产生 Intent，不直接操作账户。"""
 
     name: str
+    feature_columns: tuple[str, ...] = ()
 
     def on_init(self, ctx: StrategyContext) -> None:
         """策略创建后的初始化回调。"""
@@ -39,11 +50,11 @@ class CtaStrategy(ABC):
     def on_start(self, ctx: StrategyContext) -> None:
         """行情开始派发前的回调。"""
 
-    def on_bar(self, ctx: StrategyContext, bar: Bar) -> list[Intent]:
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> BarDecision | list[Intent]:
         """闭合 K 线回调；首版策略应重写此方法。"""
-        return []
+        return BarDecision()
 
-    def on_tick(self, ctx: StrategyContext, tick: Tick) -> list[Intent]:
+    def on_tick(self, ctx: StrategyContext, tick: Tick) -> BarDecision | list[Intent]:
         """真实 Tick 回调；第一阶段保留接口但不派发。"""
         return []
 

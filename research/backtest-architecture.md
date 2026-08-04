@@ -59,7 +59,7 @@ MarketDataFeed
 | `OrderManager` | 客户端订单 ID、状态机、幂等、订单关联 | 费用/滑点假设 |
 | `BrokerGateway` | 提交/撤销订单；接收或模拟订单、成交回报 | 策略决策 |
 | `Ledger` / `Portfolio` | 现金、持仓、权益、已/未实现 PnL、审计流水 | 交易信号 |
-| `metrics` / `reporting` | 回撤、收益、换手、交易统计、报告 | 改写账本或策略行为 |
+| `reporting` | 读取 K 线、订单和成交记录，计算回撤、收益、换手、交易统计与报告 | 改写账本或策略行为 |
 
 ## 4. 策略接口与事件模型
 
@@ -275,12 +275,13 @@ src/quant/
   backtest/
     historical_feed.py
     runner.py
-    metrics.py
-    reporting.py
+    records.py        # K 线、订单、成交的原始 CSV 记录
   features/
     indicators.py
   strategies/
     moving_average.py  # 端到端验收策略
+  reporting/
+    metrics.py        # 从原始记录计算绩效与归因
   live/
     runner.py          # 后续
     reconciliation.py  # 后续

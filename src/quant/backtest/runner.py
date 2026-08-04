@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from quant.backtest.config import BacktestConfig
 from quant.backtest.historical_feed import HistoricalFeed
-from quant.backtest.metrics import PerformanceMetrics, calculate_metrics
+from quant.backtest.records import KlineRecord
 from quant.backtest.risk import PreTradeRiskManager, RiskDecisionStatus
 from quant.backtest.simulated import SimBrokerGateway
 from quant.core._validation import quantize_decimal
@@ -17,7 +17,7 @@ from quant.core.events import Bar
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide
 from quant.core.orders import Fill, Order, OrderStatus, OrderUpdate, apply_order_update
 from quant.core.portfolio import PortfolioSnapshot, Position
-from quant.core.strategy import CtaStrategy, StrategyContext
+from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,9 +36,9 @@ class BacktestResult:
     orders: tuple[Order, ...]
     order_updates: tuple[OrderUpdate, ...]
     fills: tuple[Fill, ...]
+    kline_records: tuple[KlineRecord, ...]
     equity_curve: tuple[EquityPoint, ...]
     final_portfolio: PortfolioSnapshot
-    metrics: PerformanceMetrics
     config: BacktestConfig
 
 
@@ -179,6 +179,7 @@ class BacktestEngine:
         orders: list[Order] = []
         order_updates: list[OrderUpdate] = []
         fills: list[Fill] = []
+        kline_records: list[KlineRecord] = []
         pending_order_indexes: list[int] = []
         equity_curve: list[EquityPoint] = []
         prices: dict[str, Decimal] = {}
@@ -217,10 +218,23 @@ class BacktestEngine:
                     self._open_order_ids(orders),
                 ),
             )
-            intents = self._strategy.on_bar(context, bar)
+            decision = self._strategy.on_bar(context, bar)
+            if isinstance(decision, BarDecision):
+                intents = list(decision.intents)
+                features = decision.features
+            else:
+                intents = decision
+                features = {}
+            kline_records.append(
+                KlineRecord(
+                    event_sequence=len(kline_records) + 1,
+                    bar=bar,
+                    features=features,
+                )
+            )
             order_sequence = self._accept_intents(
                 intents,
-                bar.close_time,
+                bar,
                 context,
                 orders,
                 order_updates,
@@ -263,13 +277,9 @@ class BacktestEngine:
             orders=tuple(orders),
             order_updates=tuple(order_updates),
             fills=tuple(fills),
+            kline_records=tuple(kline_records),
             equity_curve=tuple(equity_curve),
             final_portfolio=final_portfolio,
-            metrics=calculate_metrics(
-                tuple(equity_curve),
-                tuple(fills),
-                self._config.periods_per_year,
-            ),
             config=self._config,
         )
 
@@ -342,7 +352,7 @@ class BacktestEngine:
     def _accept_intents(
         self,
         intents: list[Intent],
-        submitted_at: datetime,
+        bar: Bar,
         context: _BacktestContext,
         orders: list[Order],
         order_updates: list[OrderUpdate],
@@ -354,7 +364,7 @@ class BacktestEngine:
                 raise ValueError("Phase 1 仅支持 MarketOrderIntent")
             if intent.symbol != self._feed.symbol:
                 raise ValueError("意图标的必须与历史数据标的一致")
-            if intent.decided_at != submitted_at:
+            if intent.decided_at != bar.close_time:
                 raise ValueError("意图 decided_at 必须等于当前 Bar 的 close_time")
             order_sequence += 1
             order = Order(
@@ -362,13 +372,17 @@ class BacktestEngine:
                 symbol=intent.symbol,
                 side=intent.side,
                 quantity=intent.quantity,
-                submitted_at=submitted_at,
+                submitted_at=bar.close_time,
                 client_order_id=f"bt-order-{order_sequence:08d}",
+                source_bar_open_time=bar.open_time,
+                source_bar_close_time=bar.close_time,
+                source_interval=bar.interval,
+                reason=intent.reason,
             )
             accepted_update = OrderUpdate(
                 client_order_id=order.client_order_id,
                 status=OrderStatus.ACCEPTED,
-                updated_at=submitted_at,
+                updated_at=bar.close_time,
             )
             order = apply_order_update(order, accepted_update)
             orders.append(order)

@@ -32,6 +32,14 @@ def test_job_config_loads_data_selection_and_execution_settings(tmp_path: Path) 
                     "periods_per_year": 105120,
                 },
                 "risk_config_path": "configs/risk.json",
+                "output": {
+                    "root": "reports/backtests",
+                    "run_id": "test-run",
+                    "kline_filename_template": "{symbol}_{interval_code}_Kline.csv",
+                    "trade_record_filename": "traderecord.csv",
+                    "order_record_filename": "orderrecord.csv",
+                    "overwrite": False,
+                },
             }
         ),
         encoding="utf-8",
@@ -41,6 +49,8 @@ def test_job_config_loads_data_selection_and_execution_settings(tmp_path: Path) 
     assert job.data.start == datetime(2026, 1, 1, tzinfo=UTC)
     assert job.strategy_parameters["window"] == 20
     assert job.execution.risk_config_path == risk_path
+    assert job.output.run_directory == tmp_path / "reports" / "backtests" / "test-run"
+    assert job.output.kline_filename("BTCUSDT", "5m") == "BTCUSDT_M5_Kline.csv"
 
 
 def test_feed_selection_filters_dates_and_removes_overlapping_partitions(tmp_path: Path) -> None:

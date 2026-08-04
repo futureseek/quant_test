@@ -100,6 +100,7 @@ def test_signal_fills_on_next_bar_open_and_callbacks_are_ordered() -> None:
     assert result.final_portfolio.cash == Decimal("90")
     assert result.final_portfolio.positions["BTCUSDT"].quantity == Decimal("1")
     assert result.final_portfolio.equity == Decimal("211")
+    assert result.kline_records[0].bar.close == Decimal("101.000000")
     assert strategy.history_sizes == [1, 2, 3]
 
 

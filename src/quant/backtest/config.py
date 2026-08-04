@@ -88,6 +88,43 @@ class BacktestDataSelection:
 
 
 @dataclass(frozen=True, slots=True)
+class BacktestOutputConfig:
+    """回测原始记录的输出目录与文件命名规则。"""
+
+    root: Path
+    run_id: str
+    kline_filename_template: str
+    trade_record_filename: str
+    order_record_filename: str
+    overwrite: bool
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "run_id",
+            "kline_filename_template",
+            "trade_record_filename",
+            "order_record_filename",
+        ):
+            require_non_blank(getattr(self, field_name), field_name)
+        if "{symbol}" not in self.kline_filename_template:
+            raise ValueError("kline_filename_template 必须包含 {symbol}")
+        if "{interval_code}" not in self.kline_filename_template:
+            raise ValueError("kline_filename_template 必须包含 {interval_code}")
+
+    @property
+    def run_directory(self) -> Path:
+        """本次运行独立的输出目录。"""
+        return self.root / self.run_id
+
+    def kline_filename(self, symbol: str, interval: str) -> str:
+        """按标的和周期渲染 K 线记录文件名。"""
+        return self.kline_filename_template.format(
+            symbol=symbol,
+            interval_code=_interval_code(interval),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class BacktestJobConfig:
     """从 JSON 加载的完整回测任务定义。"""
 
@@ -95,6 +132,7 @@ class BacktestJobConfig:
     strategy_name: str
     strategy_parameters: Mapping[str, object]
     execution: BacktestConfig
+    output: BacktestOutputConfig
 
     def __post_init__(self) -> None:
         require_non_blank(self.strategy_name, "strategy_name")
@@ -119,6 +157,7 @@ class BacktestJobConfig:
             data = payload["data"]
             strategy = payload["strategy"]
             execution = payload["execution"]
+            output = payload["output"]
             project_root = path.parent.parent
             selection = BacktestDataSelection(
                 root=_resolve_project_path(project_root, data["root"]),
@@ -143,6 +182,14 @@ class BacktestJobConfig:
                 strategy_name=str(strategy["name"]),
                 strategy_parameters=parameters,
                 execution=backtest_config,
+                output=BacktestOutputConfig(
+                    root=_resolve_project_path(project_root, output["root"]),
+                    run_id=str(output["run_id"]),
+                    kline_filename_template=str(output["kline_filename_template"]),
+                    trade_record_filename=str(output["trade_record_filename"]),
+                    order_record_filename=str(output["order_record_filename"]),
+                    overwrite=bool(output["overwrite"]),
+                ),
             )
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("回测任务配置字段缺失或无效") from error
@@ -162,3 +209,13 @@ def _resolve_project_path(project_root: Path, value: object) -> Path:
         raise ValueError("配置路径必须是字符串")
     configured_path = Path(value)
     return configured_path if configured_path.is_absolute() else project_root / configured_path
+
+
+def _interval_code(interval: str) -> str:
+    if interval.endswith("m") and interval[:-1].isdigit():
+        return f"M{interval[:-1]}"
+    if interval.endswith("h") and interval[:-1].isdigit():
+        return f"H{interval[:-1]}"
+    if interval.endswith("d") and interval[:-1].isdigit():
+        return f"D{interval[:-1]}"
+    return interval.upper()

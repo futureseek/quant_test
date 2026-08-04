@@ -9,7 +9,6 @@ from quant.backtest import (
     BacktestEngine,
     EquityPoint,
     HistoricalFeed,
-    calculate_metrics,
 )
 from quant.backtest.risk import RiskConfig
 from quant.core import (
@@ -23,6 +22,7 @@ from quant.core import (
 )
 from quant.core.intents import Intent
 from quant.core.strategy import StrategyContext
+from quant.reporting import calculate_metrics
 
 RISK_PATH = Path("configs/risk.json")
 
@@ -106,8 +106,9 @@ def test_fill_applies_unfavorable_slippage_fee_and_six_decimal_rounding() -> Non
     assert result.final_portfolio.cash == Decimal("1009.685005")
     rounded_values = (buy_fill.price, buy_fill.fee, sell_fill.price)
     assert all(value.as_tuple().exponent >= -6 for value in rounded_values)
-    assert result.metrics.trade_count == 2
-    assert result.metrics.win_rate == Decimal("1.000000")
+    metrics = calculate_metrics(result.equity_curve, result.fills, periods_per_year=365)
+    assert metrics.trade_count == 2
+    assert metrics.win_rate == Decimal("1.000000")
 
 
 def test_risk_config_is_loaded_and_instrument_rules_reject_invalid_size(tmp_path: Path) -> None:

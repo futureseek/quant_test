@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from quant.core import Bar, CtaStrategy, PortfolioSnapshot, StrategyContext
+from quant.core import Bar, BarDecision, CtaStrategy, PortfolioSnapshot, StrategyContext
 
 
 class EmptyContext:
@@ -38,5 +38,5 @@ def test_cta_strategy_default_callbacks_are_safe() -> None:
     )
     strategy.on_init(context)
     strategy.on_start(context)
-    assert strategy.on_bar(context, bar) == []
+    assert strategy.on_bar(context, bar) == BarDecision()
     strategy.on_stop(context)

@@ -87,11 +87,24 @@ class Order:
     broker_order_id: str | None = None
     status: OrderStatus = OrderStatus.NEW
     filled_quantity: Decimal = Decimal("0")
+    source_bar_open_time: datetime | None = None
+    source_bar_close_time: datetime | None = None
+    source_interval: str | None = None
+    reason: str | None = None
 
     def __post_init__(self) -> None:
         require_non_blank(self.intent_id, "intent_id")
         require_non_blank(self.symbol, "symbol")
         require_utc(self.submitted_at, "submitted_at")
+        if self.source_bar_open_time is not None:
+            require_utc(self.source_bar_open_time, "source_bar_open_time")
+        if self.source_bar_close_time is not None:
+            require_utc(self.source_bar_close_time, "source_bar_close_time")
+        if self.source_bar_open_time is not None and self.source_bar_close_time is not None:
+            if self.source_bar_close_time <= self.source_bar_open_time:
+                raise ValueError("source_bar_close_time 必须晚于 source_bar_open_time")
+        if self.source_interval is not None and not self.source_interval.strip():
+            raise ValueError("source_interval 不得为空")
         if not self.client_order_id:
             object.__setattr__(self, "client_order_id", uuid4().hex)
         require_non_blank(self.client_order_id, "client_order_id")

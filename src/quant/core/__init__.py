@@ -5,10 +5,11 @@ from quant.core.instruments import InstrumentSpec, MarketType
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide, TargetPositionIntent
 from quant.core.orders import Fill, Order, OrderStatus, OrderType, OrderUpdate
 from quant.core.portfolio import PortfolioSnapshot, Position
-from quant.core.strategy import CtaStrategy, StrategyContext
+from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
 
 __all__ = [
     "Bar",
+    "BarDecision",
     "CtaStrategy",
     "Fill",
     "InstrumentSpec",

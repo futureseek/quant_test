@@ -7,13 +7,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
+from quant.backtest.config import BacktestConfig
 from quant.backtest.historical_feed import HistoricalFeed
+from quant.backtest.metrics import PerformanceMetrics, calculate_metrics
+from quant.backtest.risk import PreTradeRiskManager, RiskDecisionStatus
 from quant.backtest.simulated import SimBrokerGateway
-from quant.core._validation import (
-    decimal_value,
-    require_non_blank,
-    require_non_negative,
-)
+from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide
 from quant.core.orders import Fill, Order, OrderStatus, OrderUpdate, apply_order_update
@@ -32,12 +31,15 @@ class EquityPoint:
 
 @dataclass(frozen=True, slots=True)
 class BacktestResult:
-    """第一阶段回测的内存结果；报告与持久化在后续阶段加入。"""
+    """含完整运行审计和基础绩效的内存回测结果。"""
 
     orders: tuple[Order, ...]
+    order_updates: tuple[OrderUpdate, ...]
     fills: tuple[Fill, ...]
     equity_curve: tuple[EquityPoint, ...]
     final_portfolio: PortfolioSnapshot
+    metrics: PerformanceMetrics
+    config: BacktestConfig
 
 
 @dataclass(slots=True)
@@ -50,29 +52,28 @@ class _CashPortfolio:
     average_entry_prices: dict[str, Decimal] = field(default_factory=dict)
     realized_pnls: dict[str, Decimal] = field(default_factory=dict)
 
-    def apply_fill(self, fill: Fill) -> str | None:
-        """入账或返回拒单原因；首版禁止负现金和负仓位。"""
+    def apply_fill(self, fill: Fill) -> None:
+        """将已获风控批准的现货成交记入现金和持仓。"""
         notional = fill.quantity * fill.price
         current_quantity = self.quantities.get(fill.symbol, Decimal("0"))
         if fill.side == OrderSide.BUY:
-            if self.cash < notional:
-                return "insufficient_cash"
             average_entry_price = self.average_entry_prices.get(fill.symbol, Decimal("0"))
             previous_cost = current_quantity * average_entry_price
             next_quantity = current_quantity + fill.quantity
-            self.cash -= notional
+            self.cash = quantize_decimal(self.cash - notional - fill.fee)
             self.quantities[fill.symbol] = next_quantity
-            self.average_entry_prices[fill.symbol] = (previous_cost + notional) / next_quantity
-            return None
-        if current_quantity < fill.quantity:
-            return "insufficient_position"
+            self.average_entry_prices[fill.symbol] = quantize_decimal(
+                (previous_cost + notional + fill.fee) / next_quantity
+            )
+            return
         average_entry_price = self.average_entry_prices.get(fill.symbol, Decimal("0"))
-        self.cash += notional
+        self.cash = quantize_decimal(self.cash + notional - fill.fee)
         next_quantity = current_quantity - fill.quantity
         self.quantities[fill.symbol] = next_quantity
-        self.realized_pnls[fill.symbol] = self.realized_pnls.get(fill.symbol, Decimal("0")) + (
-            fill.price - average_entry_price
-        ) * fill.quantity
+        realized_pnl = (fill.price - average_entry_price) * fill.quantity - fill.fee
+        self.realized_pnls[fill.symbol] = quantize_decimal(
+            self.realized_pnls.get(fill.symbol, Decimal("0")) + realized_pnl
+        )
         if next_quantity == 0:
             self.average_entry_prices.pop(fill.symbol, None)
         return None
@@ -93,7 +94,7 @@ class _CashPortfolio:
             if price is None:
                 raise ValueError(f"缺少 {symbol} 的估值价格")
             average_entry_price = self.average_entry_prices[symbol]
-            unrealized_pnl = (price - average_entry_price) * quantity
+            unrealized_pnl = quantize_decimal((price - average_entry_price) * quantity)
             positions[symbol] = Position(
                 symbol=symbol,
                 quantity=quantity,
@@ -101,7 +102,7 @@ class _CashPortfolio:
                 realized_pnl=self.realized_pnls.get(symbol, Decimal("0")),
                 unrealized_pnl=unrealized_pnl,
             )
-            equity += quantity * price
+            equity = quantize_decimal(equity + quantity * price)
         return PortfolioSnapshot(
             timestamp=timestamp,
             quote_currency=self.quote_currency,
@@ -160,22 +161,23 @@ class BacktestEngine:
         self,
         feed: HistoricalFeed,
         strategy: CtaStrategy,
-        initial_cash: Decimal | int | float | str,
-        quote_currency: str = "USDT",
+        config: BacktestConfig,
     ) -> None:
         self._feed = feed
         self._strategy = strategy
-        self._initial_cash = decimal_value(initial_cash, "initial_cash")
-        require_non_negative(self._initial_cash, "initial_cash")
-        require_non_blank(quote_currency, "quote_currency")
-        self._quote_currency = quote_currency
+        self._config = config
 
     def run(self) -> BacktestResult:
         """运行确定性历史回测。"""
-        portfolio = _CashPortfolio(quote_currency=self._quote_currency, cash=self._initial_cash)
-        context = _BacktestContext(self._quote_currency)
-        gateway = SimBrokerGateway()
+        portfolio = _CashPortfolio(
+            quote_currency=self._config.quote_currency,
+            cash=self._config.initial_cash,
+        )
+        context = _BacktestContext(self._config.quote_currency)
+        gateway = SimBrokerGateway(self._config)
+        risk_manager = PreTradeRiskManager(self._config.risk_config, self._config.instrument)
         orders: list[Order] = []
+        order_updates: list[OrderUpdate] = []
         fills: list[Fill] = []
         pending_order_indexes: list[int] = []
         equity_curve: list[EquityPoint] = []
@@ -198,7 +200,9 @@ class BacktestEngine:
                 context,
                 portfolio,
                 gateway,
+                risk_manager,
                 orders,
+                order_updates,
                 fills,
                 pending_order_indexes,
                 prices,
@@ -219,6 +223,7 @@ class BacktestEngine:
                 bar.close_time,
                 context,
                 orders,
+                order_updates,
                 pending_order_indexes,
                 order_sequence,
             )
@@ -242,6 +247,7 @@ class BacktestEngine:
             last_bar.close_time,
             context,
             orders,
+            order_updates,
             pending_order_indexes,
             portfolio,
             prices,
@@ -255,9 +261,16 @@ class BacktestEngine:
         self._strategy.on_stop(context)
         return BacktestResult(
             orders=tuple(orders),
+            order_updates=tuple(order_updates),
             fills=tuple(fills),
             equity_curve=tuple(equity_curve),
             final_portfolio=final_portfolio,
+            metrics=calculate_metrics(
+                tuple(equity_curve),
+                tuple(fills),
+                self._config.periods_per_year,
+            ),
+            config=self._config,
         )
 
     def _process_pending_orders(
@@ -266,7 +279,9 @@ class BacktestEngine:
         context: _BacktestContext,
         portfolio: _CashPortfolio,
         gateway: SimBrokerGateway,
+        risk_manager: PreTradeRiskManager,
         orders: list[Order],
+        order_updates: list[OrderUpdate],
         fills: list[Fill],
         pending_order_indexes: list[int],
         prices: dict[str, Decimal],
@@ -281,22 +296,32 @@ class BacktestEngine:
         for index in current_pending:
             order = orders[index]
             simulated_fill = gateway.fill_market_order(order, bar)
-            rejection_reason = portfolio.apply_fill(simulated_fill)
-            if rejection_reason is not None:
+            decision = risk_manager.assess(
+                order,
+                simulated_fill,
+                cash=portfolio.cash,
+                current_quantity=portfolio.quantities.get(order.symbol, Decimal("0")),
+                current_equity=portfolio.snapshot(
+                    bar.open_time, prices, self._open_order_ids(orders)
+                ).equity,
+            )
+            if decision.status == RiskDecisionStatus.REJECTED:
                 update = OrderUpdate(
                     client_order_id=order.client_order_id,
                     status=OrderStatus.REJECTED,
                     updated_at=bar.open_time,
                     broker_order_id=simulated_fill.broker_order_id,
-                    reason=rejection_reason,
+                    reason=decision.reason,
                 )
                 orders[index] = apply_order_update(order, update)
+                order_updates.append(update)
                 context.update(
                     bar.open_time,
                     portfolio.snapshot(bar.open_time, prices, self._open_order_ids(orders)),
                 )
                 self._strategy.on_order(context, update)
                 continue
+            portfolio.apply_fill(simulated_fill)
             fill_update = OrderUpdate(
                 client_order_id=order.client_order_id,
                 status=OrderStatus.FILLED,
@@ -305,6 +330,7 @@ class BacktestEngine:
                 filled_quantity=simulated_fill.quantity,
             )
             orders[index] = apply_order_update(order, fill_update)
+            order_updates.append(fill_update)
             fills.append(simulated_fill)
             context.update(
                 bar.open_time,
@@ -319,6 +345,7 @@ class BacktestEngine:
         submitted_at: datetime,
         context: _BacktestContext,
         orders: list[Order],
+        order_updates: list[OrderUpdate],
         pending_order_indexes: list[int],
         order_sequence: int,
     ) -> int:
@@ -345,6 +372,7 @@ class BacktestEngine:
             )
             order = apply_order_update(order, accepted_update)
             orders.append(order)
+            order_updates.append(accepted_update)
             pending_order_indexes.append(len(orders) - 1)
             self._strategy.on_order(context, accepted_update)
         return order_sequence
@@ -354,6 +382,7 @@ class BacktestEngine:
         timestamp: datetime,
         context: _BacktestContext,
         orders: list[Order],
+        order_updates: list[OrderUpdate],
         pending_order_indexes: list[int],
         portfolio: _CashPortfolio,
         prices: dict[str, Decimal],
@@ -367,6 +396,7 @@ class BacktestEngine:
                 reason="no_next_bar",
             )
             orders[index] = apply_order_update(order, update)
+            order_updates.append(update)
             context.update(
                 timestamp,
                 portfolio.snapshot(timestamp, prices, self._open_order_ids(orders)),

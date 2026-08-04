@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+DECIMAL_PLACES = 6
+DECIMAL_QUANTUM = Decimal("0.000001")
 
 
 def decimal_value(value: Decimal | int | float | str, field_name: str) -> Decimal:
@@ -14,7 +17,18 @@ def decimal_value(value: Decimal | int | float | str, field_name: str) -> Decima
         raise ValueError(f"{field_name} 必须是有效数值") from error
     if not converted.is_finite():
         raise ValueError(f"{field_name} 必须是有限数值")
-    return converted
+    return quantize_decimal(converted)
+
+
+def quantize_decimal(value: Decimal | int | float | str) -> Decimal:
+    """按项目统一规则保留六位小数，使用四舍五入。"""
+    try:
+        converted = Decimal(str(value))
+    except (InvalidOperation, ValueError) as error:
+        raise ValueError("数值必须是有效 Decimal") from error
+    if not converted.is_finite():
+        raise ValueError("数值必须是有限 Decimal")
+    return converted.quantize(DECIMAL_QUANTUM, rounding=ROUND_HALF_UP)
 
 
 def require_positive(value: Decimal, field_name: str) -> None:

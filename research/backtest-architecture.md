@@ -184,7 +184,9 @@ bar t+1 开盘
 Intent -> PreTradeRisk -> ExecutionPolicy -> OrderManager -> BrokerGateway
 ```
 
-首版预交易风控：
+Phase 2 的预交易风控从 JSON 文件加载，而非硬编码在策略或引擎中。默认文件为 `configs/risk.json`，数值小数使用字符串表示，便于无精度损失地解析为 `Decimal`。现有 `configs/risk.yaml` 不作为 Phase 2 的读取源。
+
+Phase 2 的预交易风控：
 
 - 仅 Binance 现货、long-only；
 - 不允许现金为负或负仓位；
@@ -195,7 +197,7 @@ Intent -> PreTradeRisk -> ExecutionPolicy -> OrderManager -> BrokerGateway
 
 后续运行时风控：最大杠杆、单日亏损限制、最大回撤暂停、订单频率、连续拒单、断线和对账失败熔断。
 
-交易对规则由 `InstrumentSpec` 提供，包括价格/数量精度、最小下单量、最小名义金额、费率类型和市场类别。规则属于适配器/配置，不属于策略参数。
+交易对规则由 `InstrumentSpec` 提供，包括价格/数量精度、最小下单量、最小名义金额、费率类型和市场类别。规则属于适配器/配置，不属于策略参数。成本、绩效和年化计算口径由 `research/performance-metrics-spec.md` 定义；费率、滑点与年化因子都必须作为每次运行的显式配置和元数据保存。
 
 ## 8. 第一阶段的明确范围
 
@@ -228,7 +230,7 @@ Intent -> PreTradeRisk -> ExecutionPolicy -> OrderManager -> BrokerGateway
 
 ### Phase 2：成本、风控和绩效
 
-交付：固定费率与滑点、`InstrumentSpec` 校验、long-only 风控、权益曲线和基础指标/报告。
+交付：固定费率与滑点、`InstrumentSpec` 校验、从 JSON 加载的 long-only 风控、权益曲线和基础指标/报告；指标口径遵循 `research/performance-metrics-spec.md`。
 
 验收：费用、滑点与 PnL 可由手工样例复算；超额订单会被拒绝且账本保持一致；报告链接回运行配置与输入数据。
 

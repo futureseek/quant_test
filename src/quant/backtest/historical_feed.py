@@ -8,6 +8,7 @@ from pathlib import Path
 
 import polars as pl
 
+from quant.backtest.config import BacktestDataSelection
 from quant.core.events import Bar
 
 
@@ -60,21 +61,30 @@ class HistoricalFeed:
         if missing_columns:
             names = ", ".join(sorted(missing_columns))
             raise ValueError(f"Parquet 缺少必需字段：{names}")
-        bars = (
-            Bar(
-                symbol=row["symbol"],
-                interval=row["interval"],
-                open_time=_as_utc(row["open_time"], "open_time"),
-                close_time=_as_utc(row["close_time"], "close_time"),
-                open=row["open"],
-                high=row["high"],
-                low=row["low"],
-                close=row["close"],
-                volume=row["volume"],
-            )
-            for row in frame.iter_rows(named=True)
+        return cls(_bars_from_frame(frame))
+
+    @classmethod
+    def from_selection(cls, selection: BacktestDataSelection) -> HistoricalFeed:
+        """按任务选择从本地分区读取、去重并按开盘时间过滤数据。"""
+        pattern = f"{selection.symbol}/{_storage_interval(selection.interval)}/**/klines.parquet"
+        parquet_paths = sorted(selection.root.glob(pattern))
+        if not parquet_paths:
+            raise ValueError(f"未找到 {selection.symbol} {selection.interval} 的历史数据")
+        frame = pl.concat([pl.read_parquet(path) for path in parquet_paths]).filter(
+            (pl.col("symbol") == selection.symbol)
+            & (pl.col("interval") == selection.interval)
+            & (pl.col("open_time") >= selection.start)
+            & (pl.col("open_time") <= selection.end)
         )
-        return cls(bars)
+        if frame.is_empty():
+            raise ValueError("所选时间区间内没有历史数据")
+        # 月度归档与日度更新可能重叠；对相同 open_time 仅保留一行。
+        frame = frame.sort("open_time").unique(
+            subset=["open_time"],
+            keep="last",
+            maintain_order=True,
+        )
+        return cls(_bars_from_frame(frame))
 
 
 def _as_utc(value: object, field_name: str) -> datetime:
@@ -84,3 +94,30 @@ def _as_utc(value: object, field_name: str) -> datetime:
     if value.tzinfo is None:
         raise ValueError(f"{field_name} 必须带 UTC 时区")
     return value.astimezone(UTC)
+
+
+def _bars_from_frame(frame: pl.DataFrame) -> Iterable[Bar]:
+    return (
+        Bar(
+            symbol=row["symbol"],
+            interval=row["interval"],
+            open_time=_as_utc(row["open_time"], "open_time"),
+            close_time=_as_utc(row["close_time"], "close_time"),
+            open=row["open"],
+            high=row["high"],
+            low=row["low"],
+            close=row["close"],
+            volume=row["volume"],
+        )
+        for row in frame.iter_rows(named=True)
+    )
+
+
+def _storage_interval(interval: str) -> str:
+    if interval.endswith("m") and interval[:-1].isdigit():
+        return f"m{interval[:-1]}"
+    if interval.endswith("h") and interval[:-1].isdigit():
+        return f"h{interval[:-1]}"
+    if interval.endswith("d") and interval[:-1].isdigit():
+        return f"d{interval[:-1]}"
+    return interval

@@ -1,0 +1,90 @@
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
+
+from quant.backtest import BacktestJobConfig, HistoricalFeed
+
+
+def test_job_config_loads_data_selection_and_execution_settings(tmp_path: Path) -> None:
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    risk_path = configs / "risk.json"
+    risk_path.write_text(Path("configs/risk.json").read_text(encoding="utf-8"), encoding="utf-8")
+    job_path = configs / "backtest.json"
+    job_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "data": {
+                    "root": "data/raw",
+                    "symbol": "btcusdt",
+                    "interval": "5m",
+                    "start": "2026-01-01T00:00:00Z",
+                    "end": "2026-01-02T00:00:00Z",
+                },
+                "strategy": {"name": "example", "parameters": {"window": 20}},
+                "execution": {
+                    "initial_cash": "1000",
+                    "taker_fee_rate": "0.001",
+                    "slippage_bps": "5",
+                    "periods_per_year": 105120,
+                },
+                "risk_config_path": "configs/risk.json",
+            }
+        ),
+        encoding="utf-8",
+    )
+    job = BacktestJobConfig.from_json(job_path)
+    assert job.data.symbol == "BTCUSDT"
+    assert job.data.start == datetime(2026, 1, 1, tzinfo=UTC)
+    assert job.strategy_parameters["window"] == 20
+    assert job.execution.risk_config_path == risk_path
+
+
+def test_feed_selection_filters_dates_and_removes_overlapping_partitions(tmp_path: Path) -> None:
+    first_path = tmp_path / "BTCUSDT" / "m5" / "2026" / "01" / "klines.parquet"
+    second_path = tmp_path / "BTCUSDT" / "m5" / "2026" / "01" / "02" / "klines.parquet"
+    first_path.parent.mkdir(parents=True)
+    second_path.parent.mkdir(parents=True)
+    first = datetime(2026, 1, 1, tzinfo=UTC)
+    second = datetime(2026, 1, 1, 0, 5, tzinfo=UTC)
+    third = datetime(2026, 1, 1, 0, 10, tzinfo=UTC)
+    _write_klines(first_path, (first, second))
+    _write_klines(second_path, (second, third))
+    job_path = Path("configs/backtest.json")
+    payload = json.loads(job_path.read_text(encoding="utf-8"))
+    payload["data"].update(
+        {
+            "root": str(tmp_path),
+            "start": "2026-01-01T00:05:00Z",
+            "end": "2026-01-01T00:10:00Z",
+        }
+    )
+    payload["risk_config_path"] = str(Path("configs/risk.json").resolve())
+    selected_path = tmp_path / "backtest.json"
+    selected_path.write_text(json.dumps(payload), encoding="utf-8")
+    job = BacktestJobConfig.from_json(selected_path)
+    feed = HistoricalFeed.from_selection(job.data)
+    bars = tuple(feed)
+    assert len(bars) == 2
+    assert [bar.open_time for bar in bars] == [second, third]
+
+
+def _write_klines(path: Path, timestamps: tuple[datetime, ...]) -> None:
+    close_times = [timestamp.replace(minute=timestamp.minute + 5) for timestamp in timestamps]
+    frame = pl.DataFrame(
+        {
+            "symbol": ["BTCUSDT"] * len(timestamps),
+            "interval": ["5m"] * len(timestamps),
+            "open_time": list(timestamps),
+            "close_time": close_times,
+            "open": [100.0] * len(timestamps),
+            "high": [101.0] * len(timestamps),
+            "low": [99.0] * len(timestamps),
+            "close": [100.0] * len(timestamps),
+            "volume": [1.0] * len(timestamps),
+        }
+    )
+    frame.write_parquet(path)

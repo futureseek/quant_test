@@ -1,8 +1,17 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 
-from quant.backtest import BacktestEngine, HistoricalFeed
-from quant.core import Bar, CtaStrategy, MarketOrderIntent, OrderSide, OrderStatus
+from quant.backtest import BacktestConfig, BacktestEngine, HistoricalFeed
+from quant.core import (
+    Bar,
+    CtaStrategy,
+    InstrumentSpec,
+    MarketOrderIntent,
+    MarketType,
+    OrderSide,
+    OrderStatus,
+)
 from quant.core.intents import Intent
 from quant.core.orders import Fill, OrderUpdate
 from quant.core.strategy import StrategyContext
@@ -23,6 +32,26 @@ def make_bars() -> tuple[Bar, ...]:
             volume="1",
         )
         for minute, open_price, close_price in values
+    )
+
+
+def make_config(initial_cash: str = "200") -> BacktestConfig:
+    return BacktestConfig.from_risk_json(
+        initial_cash=initial_cash,
+        taker_fee_rate="0",
+        slippage_bps="0",
+        periods_per_year=105120,
+        risk_config_path=Path("configs/risk.json"),
+        instrument=InstrumentSpec(
+            symbol="BTCUSDT",
+            base_currency="BTC",
+            quote_currency="USDT",
+            market_type=MarketType.SPOT,
+            price_tick_size="0.000001",
+            quantity_step="0.000001",
+            min_quantity="0.000001",
+            min_notional="0.000001",
+        ),
     )
 
 
@@ -57,7 +86,7 @@ class BuyFirstBarStrategy(CtaStrategy):
 
 def test_signal_fills_on_next_bar_open_and_callbacks_are_ordered() -> None:
     strategy = BuyFirstBarStrategy()
-    result = BacktestEngine(HistoricalFeed(make_bars()), strategy, initial_cash="200").run()
+    result = BacktestEngine(HistoricalFeed(make_bars()), strategy, make_config()).run()
     assert [update.status for update in strategy.order_updates] == [
         OrderStatus.ACCEPTED,
         OrderStatus.FILLED,
@@ -93,7 +122,7 @@ class BuyTooMuchStrategy(BuyFirstBarStrategy):
 
 def test_cash_only_rejects_order_when_next_open_exceeds_cash() -> None:
     strategy = BuyTooMuchStrategy()
-    result = BacktestEngine(HistoricalFeed(make_bars()), strategy, initial_cash="200").run()
+    result = BacktestEngine(HistoricalFeed(make_bars()), strategy, make_config()).run()
     assert [update.status for update in strategy.order_updates] == [
         OrderStatus.ACCEPTED,
         OrderStatus.REJECTED,
@@ -129,7 +158,7 @@ class BuyOnLastBarStrategy(CtaStrategy):
 
 def test_last_bar_order_expires_without_next_open() -> None:
     strategy = BuyOnLastBarStrategy()
-    result = BacktestEngine(HistoricalFeed(make_bars()), strategy, initial_cash="200").run()
+    result = BacktestEngine(HistoricalFeed(make_bars()), strategy, make_config()).run()
     assert [update.status for update in strategy.updates] == [
         OrderStatus.ACCEPTED,
         OrderStatus.EXPIRED,

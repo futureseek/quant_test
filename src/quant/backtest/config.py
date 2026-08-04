@@ -1,0 +1,164 @@
+"""回测成本、年化与风险配置。"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from types import MappingProxyType
+
+from quant.backtest.risk import RiskConfig
+from quant.core._validation import decimal_value, require_non_blank, require_non_negative
+from quant.core.instruments import InstrumentSpec
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestConfig:
+    """一轮回测必须显式记录的运行参数。"""
+
+    initial_cash: Decimal
+    quote_currency: str
+    taker_fee_rate: Decimal
+    slippage_bps: Decimal
+    periods_per_year: int
+    risk_config: RiskConfig
+    instrument: InstrumentSpec | None = None
+    risk_config_path: Path | None = None
+
+    def __post_init__(self) -> None:
+        for field_name in ("initial_cash", "taker_fee_rate", "slippage_bps"):
+            value = decimal_value(getattr(self, field_name), field_name)
+            object.__setattr__(self, field_name, value)
+            require_non_negative(value, field_name)
+        require_non_blank(self.quote_currency, "quote_currency")
+        if self.periods_per_year <= 0:
+            raise ValueError("periods_per_year 必须大于 0")
+        if self.instrument is not None and self.instrument.quote_currency != self.quote_currency:
+            raise ValueError("InstrumentSpec 的 quote_currency 必须与回测配置一致")
+        if self.risk_config.market.quote_currency != self.quote_currency:
+            raise ValueError("风险配置的 quote_currency 必须与回测配置一致")
+
+    @classmethod
+    def from_risk_json(
+        cls,
+        *,
+        initial_cash: Decimal | int | float | str,
+        taker_fee_rate: Decimal | int | float | str,
+        slippage_bps: Decimal | int | float | str,
+        periods_per_year: int,
+        risk_config_path: Path,
+        instrument: InstrumentSpec | None = None,
+    ) -> BacktestConfig:
+        """从风险 JSON 构建回测配置。"""
+        risk_config = RiskConfig.from_json(risk_config_path)
+        return cls(
+            initial_cash=decimal_value(initial_cash, "initial_cash"),
+            quote_currency=risk_config.market.quote_currency,
+            taker_fee_rate=decimal_value(taker_fee_rate, "taker_fee_rate"),
+            slippage_bps=decimal_value(slippage_bps, "slippage_bps"),
+            periods_per_year=periods_per_year,
+            risk_config=risk_config,
+            instrument=instrument,
+            risk_config_path=risk_config_path,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestDataSelection:
+    """一轮单标的、单周期回测的数据范围。"""
+
+    root: Path
+    symbol: str
+    interval: str
+    start: datetime
+    end: datetime
+
+    def __post_init__(self) -> None:
+        require_non_blank(self.symbol, "symbol")
+        require_non_blank(self.interval, "interval")
+        if self.start.tzinfo is None or self.start.utcoffset() != UTC.utcoffset(self.start):
+            raise ValueError("start 必须为 UTC 时间")
+        if self.end.tzinfo is None or self.end.utcoffset() != UTC.utcoffset(self.end):
+            raise ValueError("end 必须为 UTC 时间")
+        if self.end < self.start:
+            raise ValueError("end 不得早于 start")
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestJobConfig:
+    """从 JSON 加载的完整回测任务定义。"""
+
+    data: BacktestDataSelection
+    strategy_name: str
+    strategy_parameters: Mapping[str, object]
+    execution: BacktestConfig
+
+    def __post_init__(self) -> None:
+        require_non_blank(self.strategy_name, "strategy_name")
+        parameters = MappingProxyType(dict(self.strategy_parameters))
+        object.__setattr__(self, "strategy_parameters", parameters)
+
+    @classmethod
+    def from_json(
+        cls,
+        path: Path,
+        *,
+        instrument: InstrumentSpec | None = None,
+    ) -> BacktestJobConfig:
+        """读取任务 JSON，并相对项目根目录解析文件路径。"""
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(f"无法读取回测任务配置：{path}") from error
+        if payload.get("schema_version") != 1:
+            raise ValueError("仅支持回测任务配置 schema_version=1")
+        try:
+            data = payload["data"]
+            strategy = payload["strategy"]
+            execution = payload["execution"]
+            project_root = path.parent.parent
+            selection = BacktestDataSelection(
+                root=_resolve_project_path(project_root, data["root"]),
+                symbol=str(data["symbol"]).upper(),
+                interval=str(data["interval"]),
+                start=_parse_utc(data["start"], "data.start"),
+                end=_parse_utc(data["end"], "data.end"),
+            )
+            backtest_config = BacktestConfig.from_risk_json(
+                initial_cash=execution["initial_cash"],
+                taker_fee_rate=execution["taker_fee_rate"],
+                slippage_bps=execution["slippage_bps"],
+                periods_per_year=int(execution["periods_per_year"]),
+                risk_config_path=_resolve_project_path(project_root, payload["risk_config_path"]),
+                instrument=instrument,
+            )
+            parameters = strategy.get("parameters", {})
+            if not isinstance(parameters, dict):
+                raise ValueError("strategy.parameters 必须是对象")
+            return cls(
+                data=selection,
+                strategy_name=str(strategy["name"]),
+                strategy_parameters=parameters,
+                execution=backtest_config,
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("回测任务配置字段缺失或无效") from error
+
+
+def _parse_utc(value: object, field_name: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} 必须是 ISO 8601 字符串")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() != UTC.utcoffset(parsed):
+        raise ValueError(f"{field_name} 必须是 UTC 时间")
+    return parsed.astimezone(UTC)
+
+
+def _resolve_project_path(project_root: Path, value: object) -> Path:
+    if not isinstance(value, str):
+        raise ValueError("配置路径必须是字符串")
+    configured_path = Path(value)
+    return configured_path if configured_path.is_absolute() else project_root / configured_path

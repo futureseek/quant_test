@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "data": {
+    "root": "data/raw",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "start": "2026-07-01T00:00:00Z",
+    "end": "2026-07-31T23:59:59.999999Z"
+  },
+  "strategy": {
+    "name": "moving_average",
+    "parameters": {
+      "fast_window": 20,
+      "slow_window": 60
+    }
+  },
+  "execution": {
+    "initial_cash": "10000.000000",
+    "taker_fee_rate": "0.001000",
+    "slippage_bps": "5.000000",
+    "periods_per_year": 105120
+  },
+  "risk_config_path": "configs/risk.json"
+}

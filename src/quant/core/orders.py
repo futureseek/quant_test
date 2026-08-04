@@ -138,6 +138,7 @@ class Fill:
     filled_at: datetime
     fill_id: str = ""
     broker_order_id: str | None = None
+    reference_price: Decimal | None = None
 
     def __post_init__(self) -> None:
         for field_name in ("client_order_id", "symbol"):
@@ -152,6 +153,10 @@ class Fill:
         require_positive(self.quantity, "quantity")
         require_positive(self.price, "price")
         require_non_negative(self.fee, "fee")
+        if self.reference_price is not None:
+            reference_price = decimal_value(self.reference_price, "reference_price")
+            object.__setattr__(self, "reference_price", reference_price)
+            require_positive(reference_price, "reference_price")
 
 
 def apply_order_update(order: Order, update: OrderUpdate) -> Order:

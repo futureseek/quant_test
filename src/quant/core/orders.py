@@ -46,6 +46,7 @@ ALLOWED_ORDER_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
         {
             OrderStatus.PARTIALLY_FILLED,
             OrderStatus.FILLED,
+            OrderStatus.REJECTED,
             OrderStatus.CANCELLED,
             OrderStatus.EXPIRED,
         }
@@ -54,6 +55,7 @@ ALLOWED_ORDER_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
         {
             OrderStatus.PARTIALLY_FILLED,
             OrderStatus.FILLED,
+            OrderStatus.REJECTED,
             OrderStatus.CANCELLED,
             OrderStatus.EXPIRED,
         }

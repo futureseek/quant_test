@@ -21,8 +21,8 @@ def test_job_config_loads_data_selection_and_execution_settings(tmp_path: Path) 
                     "root": "data/raw",
                     "symbol": "btcusdt",
                     "interval": "5m",
-                    "start": "2026-01-01T00:00:00Z",
-                    "end": "2026-01-02T00:00:00Z",
+                    "start": "202601010000",
+                    "end": "202601020000",
                 },
                 "strategy": {"name": "example", "parameters": {"window": 20}},
                 "execution": {
@@ -68,8 +68,8 @@ def test_feed_selection_filters_dates_and_removes_overlapping_partitions(tmp_pat
     payload["data"].update(
         {
             "root": str(tmp_path),
-            "start": "2026-01-01T00:05:00Z",
-            "end": "2026-01-01T00:10:00Z",
+            "start": "202601010005",
+            "end": "202601010010",
         }
     )
     payload["risk_config_path"] = str(Path("configs/risk.json").resolve())

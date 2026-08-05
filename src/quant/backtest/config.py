@@ -12,7 +12,7 @@ from types import MappingProxyType
 
 from quant.backtest.risk import RiskConfig
 from quant.core._validation import decimal_value, require_non_blank, require_non_negative
-from quant.core.instruments import InstrumentSpec
+from quant.core.instruments import InstrumentSpec, MarketType
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,16 +163,17 @@ class BacktestJobConfig:
                 root=_resolve_project_path(project_root, data["root"]),
                 symbol=str(data["symbol"]).upper(),
                 interval=str(data["interval"]),
-                start=_parse_utc(data["start"], "data.start"),
-                end=_parse_utc(data["end"], "data.end"),
+                start=_parse_utc_minute(data["start"], "data.start"),
+                end=_parse_utc_minute(data["end"], "data.end"),
             )
+            resolved_instrument = instrument or _instrument_from_payload(payload.get("instrument"))
             backtest_config = BacktestConfig.from_risk_json(
                 initial_cash=execution["initial_cash"],
                 taker_fee_rate=execution["taker_fee_rate"],
                 slippage_bps=execution["slippage_bps"],
                 periods_per_year=int(execution["periods_per_year"]),
                 risk_config_path=_resolve_project_path(project_root, payload["risk_config_path"]),
-                instrument=instrument,
+                instrument=resolved_instrument,
             )
             parameters = strategy.get("parameters", {})
             if not isinstance(parameters, dict):
@@ -195,13 +196,13 @@ class BacktestJobConfig:
             raise ValueError("回测任务配置字段缺失或无效") from error
 
 
-def _parse_utc(value: object, field_name: str) -> datetime:
-    if not isinstance(value, str):
-        raise ValueError(f"{field_name} 必须是 ISO 8601 字符串")
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None or parsed.utcoffset() != UTC.utcoffset(parsed):
-        raise ValueError(f"{field_name} 必须是 UTC 时间")
-    return parsed.astimezone(UTC)
+def _parse_utc_minute(value: object, field_name: str) -> datetime:
+    if not isinstance(value, str) or len(value) != 12 or not value.isdigit():
+        raise ValueError(f"{field_name} 必须为 YYYYMMDDHHMM 格式的 UTC 时间")
+    try:
+        return datetime.strptime(value, "%Y%m%d%H%M").replace(tzinfo=UTC)
+    except ValueError as error:
+        raise ValueError(f"{field_name} 不是有效 UTC 时间") from error
 
 
 def _resolve_project_path(project_root: Path, value: object) -> Path:
@@ -219,3 +220,23 @@ def _interval_code(interval: str) -> str:
     if interval.endswith("d") and interval[:-1].isdigit():
         return f"D{interval[:-1]}"
     return interval.upper()
+
+
+def _instrument_from_payload(value: object) -> InstrumentSpec | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("instrument 必须是对象")
+    try:
+        return InstrumentSpec(
+            symbol=str(value["symbol"]).upper(),
+            base_currency=str(value["base_currency"]),
+            quote_currency=str(value["quote_currency"]),
+            market_type=MarketType(str(value["market_type"])),
+            price_tick_size=value["price_tick_size"],
+            quantity_step=value["quantity_step"],
+            min_quantity=value["min_quantity"],
+            min_notional=value["min_notional"],
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("instrument 字段缺失或无效") from error

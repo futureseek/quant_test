@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from quant.backtest.config import BacktestConfig
 from quant.core._validation import quantize_decimal
@@ -28,8 +28,7 @@ class SimBrokerGateway:
         price_multiplier = Decimal("1") + slippage_rate
         if order.side != OrderSide.BUY:
             price_multiplier = Decimal("1") - slippage_rate
-        execution_price = bar.open * price_multiplier
-        execution_price = quantize_decimal(execution_price)
+        execution_price = self._align_execution_price(bar.open * price_multiplier, order.side)
         fee = quantize_decimal(order.quantity * execution_price * self.config.taker_fee_rate)
         return Fill(
             fill_id=f"sim-fill-{self._fill_sequence:08d}",
@@ -43,3 +42,12 @@ class SimBrokerGateway:
             filled_at=bar.open_time,
             reference_price=bar.open,
         )
+
+    def _align_execution_price(self, raw_price: Decimal, side: OrderSide) -> Decimal:
+        """按交易所价格步长向不利方向对齐模拟的市价成交价。"""
+        instrument = self.config.instrument
+        if instrument is None:
+            return quantize_decimal(raw_price)
+        rounding = ROUND_CEILING if side == OrderSide.BUY else ROUND_FLOOR
+        tick_count = (raw_price / instrument.price_tick_size).to_integral_value(rounding=rounding)
+        return quantize_decimal(tick_count * instrument.price_tick_size)

@@ -11,6 +11,7 @@ from quant.backtest import (
     HistoricalFeed,
 )
 from quant.backtest.risk import RiskConfig
+from quant.backtest.simulated import SimBrokerGateway
 from quant.core import (
     Bar,
     CtaStrategy,
@@ -21,13 +22,19 @@ from quant.core import (
     OrderStatus,
 )
 from quant.core.intents import Intent
+from quant.core.orders import Order
 from quant.core.strategy import StrategyContext
 from quant.reporting import calculate_metrics
 
 RISK_PATH = Path("configs/risk.json")
 
 
-def make_config(*, fee_rate: str = "0.001", slippage_bps: str = "5") -> BacktestConfig:
+def make_config(
+    *,
+    fee_rate: str = "0.001",
+    slippage_bps: str = "5",
+    price_tick_size: str = "0.000001",
+) -> BacktestConfig:
     return BacktestConfig.from_risk_json(
         initial_cash="1000",
         taker_fee_rate=fee_rate,
@@ -39,7 +46,7 @@ def make_config(*, fee_rate: str = "0.001", slippage_bps: str = "5") -> Backtest
             base_currency="BTC",
             quote_currency="USDT",
             market_type=MarketType.SPOT,
-            price_tick_size="0.000001",
+            price_tick_size=price_tick_size,
             quantity_step="0.000001",
             min_quantity="0.000001",
             min_notional="0.000001",
@@ -109,6 +116,41 @@ def test_fill_applies_unfavorable_slippage_fee_and_six_decimal_rounding() -> Non
     metrics = calculate_metrics(result.equity_curve, result.fills, periods_per_year=365)
     assert metrics.trade_count == 2
     assert metrics.win_rate == Decimal("1.000000")
+
+
+def test_fill_aligns_slippage_price_to_unfavorable_instrument_tick() -> None:
+    config = make_config(fee_rate="0", price_tick_size="0.01")
+    bar = Bar(
+        symbol="BTCUSDT",
+        interval="5m",
+        open_time=datetime(2026, 1, 1, tzinfo=UTC),
+        close_time=datetime(2026, 1, 1, 0, 5, tzinfo=UTC),
+        open="100.01",
+        high="101",
+        low="99",
+        close="100",
+        volume="1",
+    )
+    gateway = SimBrokerGateway(config)
+    buy_fill = gateway.fill_market_order(_order(OrderSide.BUY), bar)
+    sell_fill = gateway.fill_market_order(_order(OrderSide.SELL), bar)
+
+    assert buy_fill.price == Decimal("100.070000")
+    assert sell_fill.price == Decimal("99.950000")
+    instrument = config.instrument
+    assert instrument is not None
+    instrument.validate_price(buy_fill.price)
+    instrument.validate_price(sell_fill.price)
+
+
+def _order(side: OrderSide) -> Order:
+    return Order(
+        intent_id=f"{side.value}-intent",
+        symbol="BTCUSDT",
+        side=side,
+        quantity="1",
+        submitted_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
 
 
 def test_risk_config_is_loaded_and_instrument_rules_reject_invalid_size(tmp_path: Path) -> None:

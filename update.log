@@ -22,3 +22,13 @@
 - 调整职责边界：回测内核仅输出原始 K 线、订单和成交事实，不直接做绩效归因。新增 `KlineRecord`、`traderecord.csv`、`orderrecord.csv` 输出契约，且 K 线记录支持 `on_bar` 同步输出策略特征；绩效指标入口移至 reporting 层。
 
 下一步：讨论并实现首个 CTA 策略、策略注册与回测运行入口；运行时按 `backtest.json` 写入独立的 `reports/backtests/{run_id}/` 记录目录，报告/归因在后续 reporting 工作流中读取这些原始记录完成。
+
+20260805
+
+- 完成首个可运行策略与回测入口：新增 long-only 快慢均线交叉 CTA 策略、受控策略注册表和 `scripts/run_backtest.py`，策略使用已闭合 K 线生成信号，并在下一根 K 线开盘模拟成交。
+- 回测任务配置的起止时间统一改为 UTC `YYYYMMDDHHMM` 分钟格式；`backtest.json` 现可同时声明数据范围、合约规则、策略参数、成本、风控和独立输出目录。
+- 修正模拟市价成交：施加滑点后按买入向上、卖出向下的方向对齐交易所价格 tick，避免成交价因步长不合法被风控拒绝。
+- 使用 2026 年 6 月 BTCUSDT 5 分钟真实数据完成全流程回测并审计输出：8640 根 K 线、172 笔成交、172 个 accepted / 172 个 filled 订单、0 笔拒单；已逐条核验 K 线、均线特征、信号/成交时间、滑点、tick、名义金额和手续费。
+- 新增 `research/backtest-user-guide.md`，说明配置、运行、输出文件、审计口径和当前边界。
+
+下一步：在独立 reporting 工作流中读取 `traderecord.csv`、`orderrecord.csv` 和 K 线记录，落地绩效统计、交易汇总和可视化；随后再扩展策略接口的仓位管理、更多订单类型与实时/paper Gateway。

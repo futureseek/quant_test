@@ -66,7 +66,9 @@
 
 脚本按配置加载数据、创建策略并运行回测，完成后打印三份原始记录的路径。
 
-当前 `moving_average` 是用于端到端验收的 long-only 快慢均线交叉策略：策略只使用已收盘 K 线；金叉且空仓时买入，死叉且持仓时卖出；信号在当前 K 线收盘生成，并在下一根 K 线开盘以模拟市价成交。
+当前 `moving_average` 是用于端到端验收的 long-only 快慢均线交叉策略：策略只使用已收盘 K 线；金叉且空仓时产生入场信号，信号在下一根 K 线开盘以模拟市价成交。配置中的 `stop_loss_pct` 与 `take_profit_pct` 分别为相对于实际入场成交价的止损和止盈百分比；当前基准值均为 `0.100000`（10%）。
+
+策略统一遵循“进入方式 + 退出方式”的成套范式。每个入场信号必须给出对应退出规则；首版为以实际入场成交价计算的固定止损线与止盈线。平台每根 K 线优先检查已有交易的退出条件，再在收盘时评估新的入场信号。
 
 ## 4. 输出与审计
 
@@ -75,15 +77,15 @@
 | 文件 | 粒度 | 用途 |
 | --- | --- | --- |
 | `{symbol}_{interval}_Kline.csv` | 每次 `on_bar` 一行 | 记录推送给策略的 OHLCV、K 线时间和特征快照。特征列以 `feature__` 开头。 |
-| `traderecord.csv` | 每笔 Fill 一行 | 记录信号 K 线、提交/成交时间、方向、数量、参考价、成交价、名义金额、手续费与信号原因。 |
-| `orderrecord.csv` | 每次订单状态变化一行 | 记录 accepted、filled、rejected 或 expired 等订单状态，供与成交记录交叉核对。 |
+| `traderecord.csv` | 每笔入场交易一行 | 记录入场信号、实际入场价、数量、止损/止盈价和退出结果。退出后回填同一行；回测结束仍持仓时 `status=open`，退出和收益字段为空。 |
+| `orderrecord.csv` | 每次订单状态变化一行 | 记录入场、止损、止盈订单的 accepted、filled、rejected 或 expired 状态；用 `trade_id` 与交易记录关联。 |
 
 建议每次回测至少检查：
 
 1. K 线行数是否与所选原始数据的行数一致，且 `bar_open_time` 连续、无重复。
-2. `traderecord.csv` 的 `execution_time` 是否为对应信号 K 线后的下一根 K 线开盘；`reference_price` 应等于该根 K 线的开盘价。
-3. 每笔成交是否在 `orderrecord.csv` 中同时有 accepted 和 filled 记录；若有 rejected，按 `reason` 排查配置或风控。
-4. 使用成交数量、成交价与手续费率复算 `notional` 和 `fee`。本项目统一按四舍五入保留 6 位小数。
+2. `traderecord.csv` 的 `entry_time` 是否为对应信号 K 线后的下一根 K 线开盘；止损/止盈价是否由真实 `entry_price` 按配置比例计算。
+3. 每笔 closed 交易是否在 `orderrecord.csv` 中同时有入场与退出的 accepted、filled 记录；若有 rejected，按 `reason` 排查配置或风控。
+4. 复算 closed 交易的 `return_rate`；回测内核不计算整体权益、回撤或 Sharpe，后续绩效流程可按需求筛选 `status=closed` 的交易后计算。本项目统一按四舍五入保留 6 位小数。
 
 当前基准运行 `btc_m5_sma_202606_tick_aligned` 已用 2026 年 6 月 BTCUSDT 5 分钟真实数据完成审计：8640 根 K 线、172 笔成交、172 个 accepted / 172 个 filled 订单、0 笔拒单。
 

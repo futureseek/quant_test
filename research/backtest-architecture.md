@@ -1,7 +1,7 @@
 # CTA 回测与交易运行内核：架构基线
 
-**状态：** 讨论稿 v0.1
-**更新时间：** 2026-08-02
+**状态：** 讨论稿 v0.2
+**更新时间：** 2026-08-08
 **适用范围：** 加密货币 CTA 与中低频策略；第一阶段以 Binance 现货 OHLCV 为数据源。
 
 ## 1. 目标与边界
@@ -27,7 +27,7 @@ HistoricalFeed + SimBrokerGateway        WebSocket/REST + BrokerGateway
 
 ## 2. 设计原则
 
-1. **策略与执行解耦。** 策略表达交易意图；它不修改现金或持仓，也不自行模拟费用和成交。
+1. **策略与执行解耦。** 策略定义成套的进入与退出规则，并表达交易意图；它不修改现金或持仓，也不自行模拟费用和成交。
 2. **回测与实盘同构。** 策略不应假定下单即成交；无论运行模式，都通过订单和成交事件获得结果。
 3. **时间语义优先。** 所有内部时间均为 UTC。基于闭合 K 线生成的信号不得在同一根 K 线上成交。
 4. **账本可审计。** 订单、成交、持仓、现金、权益和策略意图均需可追溯；结果可复现到数据、配置和代码版本。
@@ -66,6 +66,12 @@ MarketDataFeed
 ### 4.1 CTA 策略的职责
 
 策略是状态化的业务组件，负责依据当时可见行情、指标和只读账户快照提出意图。首要策略范式是逐 K 线 CTA：单标的或少量标的、5 分钟至 1 小时等中低频数据。
+
+**策略信号必须成套定义进入方式与退出方式。** 仅定义何时开仓不是完整策略；每一种入场信号必须同时说明该笔交易的退出规则。首版统一采用“入场信号 + 固定止损线 + 固定止盈线”的简单范式；反向信号、移动止损和最长持仓时间可在后续以同一接口扩展。
+
+策略负责声明入场条件及退出参数（如 `stop_loss_pct`、`take_profit_pct`），而平台负责在实际入场成交后，按真实 `entry_price` 计算并管理对应的价格线。止损、止盈不能按信号 K 线收盘价预先固定，因为订单可能被拒绝、过期或以不同价格成交。
+
+首版约束为单标的、long-only、禁止加仓、最多一笔活动交易。因此一次入场 Fill 唯一创建一个 `trade_id`；该 `trade_id` 的止损、止盈和退出结果彼此独立，不与账户聚合持仓或另一笔订单混淆。未来允许加仓或部分成交时，仍以每个真实入场批次的 `trade_id` 管理其退出计划。
 
 建议的生命周期：
 
@@ -112,6 +118,29 @@ class CtaStrategy(ABC):
 
 ## 5. 订单、成交与账本
 
+### 5.0 交易记录与退出计划
+
+`orderrecord.csv` 记录订单状态变化，用于审计下单、拒绝、过期和成交回报。`traderecord.csv` 则记录一笔完整交易，不再定义为“每次 Fill 一行”：入场 Fill 后创建一行；退出 Fill 后回填同一行；回测结束仍未退出时保留退出字段为空，`status=open`。
+
+`traderecord.csv` 的最低字段契约为：
+
+```text
+trade_id, symbol, interval, direction, status,
+entry_signal_bartime, entry_time, entry_price, quantity, entry_fee, entry_reason,
+stop_loss_price, take_profit_price,
+exit_trigger_bartime, exit_time, exit_price, exit_fee, exit_reason, fill_assumption,
+return_rate, holding_bars
+```
+
+已平仓交易按下列口径计算：
+
+```text
+return_rate = ((exit_price - entry_price) * quantity - entry_fee - exit_fee)
+              / (entry_price * quantity + entry_fee)
+```
+
+平台在记录真实入场 Fill 后创建 `TradePlan`，至少包含 `trade_id`、实际入场时间/价格/数量、止损价、止盈价和入场原因。`TradePlan` 是运行时状态，不要求策略直接修改；它在退出成交后关闭并回填同一条交易记录。
+
 ### 5.1 订单状态机
 
 所有运行模式共用状态机：
@@ -154,21 +183,28 @@ intent_id -> client_order_id -> broker_order_id -> fill_id
 
 ### 6.1 Bar 回测的标准事件顺序
 
-第一阶段采用 `signal_on_close / fill_on_next_open`：
+第一阶段采用 `signal_on_close / fill_on_next_open`，并在每根 Bar 上优先检查已有交易的退出价格线：
 
 ```text
-bar t 闭合
-  -> 更新行情快照、在线指标和权益估值
-  -> strategy.on_bar(ctx, bar_t)
-  -> 记录 Intent，执行预交易风控，创建待执行订单
-
 bar t+1 开盘
   -> SimBrokerGateway 按规则处理 t 的待执行市价订单
   -> 生成 OrderUpdate / Fill，Ledger 入账
+  -> 入场 Fill 创建 TradePlan，并基于实际 entry_price 计算止损/止盈价
+
+bar t+1 形成期间
+  -> Engine 优先检查所有活动 TradePlan 是否被该 Bar 的价格触发
+  -> 命中时生成退出 Fill，关闭 TradePlan 并回填同一条 traderecord
+
+bar t+1 闭合
+  -> 更新行情快照、在线指标和权益估值
+  -> strategy.on_bar(ctx, bar_t+1)，仅在无活动交易时评估新的入场信号
+  -> 记录 Intent，执行预交易风控，创建待执行入场订单
   -> strategy.on_order(...) / strategy.on_trade(...)
 ```
 
-由 `bar t` 收盘信息生成的信号不得以 `bar t` 的 close 成交。每笔订单必须记录决策时间、提交时间、可成交时间、基准价格和最终成交价格。
+由 `bar t` 收盘信息生成的入场信号不得以 `bar t` 的 close 成交。每笔订单必须记录决策时间、提交时间、可成交时间、基准价格和最终成交价格。
+
+当前数据源只有 OHLCV，不包含买一卖一、订单簿或逐笔成交；因此首版退出遵循确定性的 OHLC 假设：开盘已越过价格线时按开盘价退出；K 线内只触及一条线时按该触发价退出；同一根 K 线同时触及止损与止盈时，采用保守的“止损优先”。退出记录必须用 `fill_assumption` 写明 `open_gap_stop`、`open_gap_take_profit`、`ohlc_stop_loss`、`ohlc_take_profit` 或 `ohlc_stop_first` 等假设。所有退出价格同样需要施加卖出滑点并按交易对 tick 对齐。
 
 ### 6.2 特征职责
 
@@ -197,7 +233,7 @@ Phase 2 的预交易风控：
 
 后续运行时风控：最大杠杆、单日亏损限制、最大回撤暂停、订单频率、连续拒单、断线和对账失败熔断。
 
-交易对规则由 `InstrumentSpec` 提供，包括价格/数量精度、最小下单量、最小名义金额、费率类型和市场类别。规则属于适配器/配置，不属于策略参数。成本、绩效和年化计算口径由 `research/performance-metrics-spec.md` 定义；费率、滑点与年化因子都必须作为每次运行的显式配置和元数据保存。
+交易对规则由 `InstrumentSpec` 提供，包括价格/数量精度、最小下单量、最小名义金额、费率类型和市场类别。规则属于适配器/配置，不属于策略参数。成本、绩效和年化计算口径由 `research/performance-metrics-spec.md` 定义；费率和滑点必须作为每次回测运行的显式配置保存。年化因子属于后续 reporting 配置，而非回测内核配置。
 
 ## 8. 第一阶段的明确范围
 
@@ -205,7 +241,8 @@ Phase 2 的预交易风控：
 
 - 单标的 Binance 现货；
 - 已归档的 5 分钟或 1 小时 OHLCV；
-- `on_bar`、市价意图、下一根开盘价模拟成交；
+- `on_bar`、市价入场意图、下一根开盘价模拟成交；
+- 每笔入场交易都有基于真实成交价生成的止损线和止盈线；平台在策略评估新入场前优先检查退出；
 - 固定 taker 手续费和固定 bps 滑点；
 - long-only、现金账户、完整订单/成交/持仓/权益账本；
 - 基础绩效：总收益、年化收益、波动率、Sharpe、最大回撤、换手、交易次数与胜率；
@@ -230,15 +267,15 @@ Phase 2 的预交易风控：
 
 ### Phase 2：成本、风控和绩效
 
-交付：固定费率与滑点、`InstrumentSpec` 校验、从 JSON 加载的 long-only 风控、权益曲线和基础指标/报告；指标口径遵循 `research/performance-metrics-spec.md`。
+交付：固定费率与滑点、`InstrumentSpec` 校验、从 JSON 加载的 long-only 风控，以及 K 线、订单和交易级原始记录。整体绩效不在回测内核计算，而由后续 reporting 流程读取 `traderecord.csv` 后完成。
 
-验收：费用、滑点与 PnL 可由手工样例复算；超额订单会被拒绝且账本保持一致；报告链接回运行配置与输入数据。
+验收：费用、滑点与单笔 `return_rate` 可由手工样例复算；超额订单会被拒绝且账本保持一致；原始记录链接回运行配置与输入数据。
 
 ### Phase 3：策略与数据能力扩展
 
-交付：均线交叉验收策略、预热/历史窗口、基础在线指标；多标的 MarketSlice 与目标持仓调仓能力。
+交付：成套进入/退出策略范式、交易级 `traderecord.csv`、基于 OHLC 的止盈止损退出器、均线交叉验收策略、预热/历史窗口、基础在线指标；多标的 MarketSlice 与目标持仓调仓能力。
 
-验收：单策略和多标的案例使用同一订单/账本模型；数据缺口和未预热指标有明确行为与报告。
+验收：每个入场 Fill 都有唯一交易记录和退出计划；止损、止盈、开盘跳空及同 Bar 双触发均可复算；未平仓交易退出字段为空；数据缺口和未预热指标有明确行为与报告。
 
 ### Phase 4：模拟交易与实盘准备
 

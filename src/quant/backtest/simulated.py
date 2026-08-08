@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from quant.backtest.config import BacktestConfig
@@ -23,12 +24,35 @@ class SimBrokerGateway:
         """在指定 Bar 开盘时产生一笔确定性全额成交。"""
         if order.symbol != bar.symbol:
             raise ValueError("订单标的必须与成交 Bar 一致")
+        return self._fill_at_reference_price(order, bar.open_time, bar.open)
+
+    def fill_protective_exit(
+        self,
+        order: Order,
+        bar: Bar,
+        reference_price: Decimal,
+    ) -> Fill:
+        """按触发价或跳空开盘价模拟保护性卖出成交。"""
+        if order.side != OrderSide.SELL:
+            raise ValueError("保护性退出仅支持卖出订单")
+        if order.symbol != bar.symbol:
+            raise ValueError("订单标的必须与成交 Bar 一致")
+        return self._fill_at_reference_price(order, bar.open_time, reference_price)
+
+    def _fill_at_reference_price(
+        self,
+        order: Order,
+        filled_at: datetime,
+        reference_price: Decimal,
+    ) -> Fill:
         self._fill_sequence += 1
         slippage_rate = self.config.slippage_bps / Decimal("10000")
         price_multiplier = Decimal("1") + slippage_rate
         if order.side != OrderSide.BUY:
             price_multiplier = Decimal("1") - slippage_rate
-        execution_price = self._align_execution_price(bar.open * price_multiplier, order.side)
+        execution_price = self._align_execution_price(
+            reference_price * price_multiplier, order.side
+        )
         fee = quantize_decimal(order.quantity * execution_price * self.config.taker_fee_rate)
         return Fill(
             fill_id=f"sim-fill-{self._fill_sequence:08d}",
@@ -39,8 +63,8 @@ class SimBrokerGateway:
             quantity=order.quantity,
             price=execution_price,
             fee=fee,
-            filled_at=bar.open_time,
-            reference_price=bar.open,
+            filled_at=filled_at,
+            reference_price=reference_price,
         )
 
     def _align_execution_price(self, raw_price: Decimal, side: OrderSide) -> Decimal:

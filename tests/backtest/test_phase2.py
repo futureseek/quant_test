@@ -2,12 +2,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
-
 from quant.backtest import (
     BacktestConfig,
     BacktestEngine,
-    EquityPoint,
     HistoricalFeed,
 )
 from quant.backtest.risk import RiskConfig
@@ -24,7 +21,6 @@ from quant.core import (
 from quant.core.intents import Intent
 from quant.core.orders import Order
 from quant.core.strategy import StrategyContext
-from quant.reporting import calculate_metrics
 
 RISK_PATH = Path("configs/risk.json")
 
@@ -39,7 +35,6 @@ def make_config(
         initial_cash="1000",
         taker_fee_rate=fee_rate,
         slippage_bps=slippage_bps,
-        periods_per_year=365,
         risk_config_path=RISK_PATH,
         instrument=InstrumentSpec(
             symbol="BTCUSDT",
@@ -113,9 +108,6 @@ def test_fill_applies_unfavorable_slippage_fee_and_six_decimal_rounding() -> Non
     assert result.final_portfolio.cash == Decimal("1009.685005")
     rounded_values = (buy_fill.price, buy_fill.fee, sell_fill.price)
     assert all(value.as_tuple().exponent >= -6 for value in rounded_values)
-    metrics = calculate_metrics(result.equity_curve, result.fills, periods_per_year=365)
-    assert metrics.trade_count == 2
-    assert metrics.win_rate == Decimal("1.000000")
 
 
 def test_fill_aligns_slippage_price_to_unfavorable_instrument_tick() -> None:
@@ -162,7 +154,6 @@ def test_risk_config_is_loaded_and_instrument_rules_reject_invalid_size(tmp_path
         initial_cash="1000",
         taker_fee_rate="0",
         slippage_bps="0",
-        periods_per_year=365,
         risk_config_path=risk_path,
         instrument=make_config().instrument,
     )
@@ -172,24 +163,3 @@ def test_risk_config_is_loaded_and_instrument_rules_reject_invalid_size(tmp_path
     assert result.fills == ()
     loaded_config = RiskConfig.from_json(risk_path)
     assert loaded_config.pre_trade_limits.max_order_notional == Decimal("50.000000")
-
-
-def test_metrics_match_hand_calculable_equity_curve() -> None:
-    curve = (
-        EquityPoint(datetime(2026, 1, 1, tzinfo=UTC), Decimal("100"), Decimal("100")),
-        EquityPoint(datetime(2026, 1, 2, tzinfo=UTC), Decimal("100"), Decimal("110")),
-        EquityPoint(datetime(2026, 1, 3, tzinfo=UTC), Decimal("100"), Decimal("99")),
-    )
-    metrics = calculate_metrics(curve, (), periods_per_year=1)
-    assert metrics.period_returns == (Decimal("0.100000"), Decimal("-0.100000"))
-    assert metrics.total_return == Decimal("-0.010000")
-    assert metrics.annualized_return == Decimal("-0.005013")
-    assert metrics.maximum_drawdown == Decimal("-0.100000")
-    assert metrics.turnover == Decimal("0.000000")
-    assert metrics.trade_count == 0
-    assert metrics.win_rate is None
-
-
-def test_metrics_reject_invalid_periods_per_year() -> None:
-    with pytest.raises(ValueError, match="periods_per_year"):
-        calculate_metrics((), (), periods_per_year=0)

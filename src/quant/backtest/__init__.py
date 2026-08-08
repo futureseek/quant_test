@@ -9,18 +9,20 @@ from quant.backtest.config import (
 from quant.backtest.historical_feed import HistoricalFeed
 from quant.backtest.records import BacktestRecordWriter, KlineRecord
 from quant.backtest.risk import RiskConfig
-from quant.backtest.runner import BacktestEngine, BacktestResult, EquityPoint
+from quant.backtest.runner import BacktestEngine, BacktestResult
+from quant.backtest.trades import TradeRecord, TradeStatus
 
 __all__ = [
     "BacktestConfig",
     "BacktestDataSelection",
     "BacktestEngine",
     "BacktestResult",
-    "EquityPoint",
     "HistoricalFeed",
     "BacktestRecordWriter",
     "KlineRecord",
     "BacktestJobConfig",
     "BacktestOutputConfig",
     "RiskConfig",
+    "TradeRecord",
+    "TradeStatus",
 ]

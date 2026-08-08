@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from quant.backtest.config import BacktestOutputConfig
+from quant.backtest.trades import TradeRecord
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
-from quant.core.orders import Fill, Order
 
 if TYPE_CHECKING:
     from quant.backtest.runner import BacktestResult
@@ -48,7 +48,7 @@ class BacktestRecordWriter:
         trade_path = run_directory / output.trade_record_filename
         order_path = run_directory / output.order_record_filename
         self._write_klines(kline_path, result.kline_records, feature_columns)
-        self._write_trades(trade_path, result, output.run_id)
+        self._write_trades(trade_path, result.trade_records)
         self._write_orders(order_path, result, output.run_id)
         return {"kline": kline_path, "traderecord": trade_path, "orderrecord": order_path}
 
@@ -91,33 +91,31 @@ class BacktestRecordWriter:
         _write_csv(path, fields, rows)
 
     @staticmethod
-    def _write_trades(path: Path, result: BacktestResult, run_id: str) -> None:
+    def _write_trades(path: Path, records: Sequence[TradeRecord]) -> None:
         fields = [
-            "run_id",
             "trade_id",
-            "intent_id",
-            "client_order_id",
-            "broker_order_id",
-            "signal_bar_open_time",
-            "signal_bar_close_time",
-            "order_submitted_time",
-            "execution_time",
             "symbol",
-            "side",
             "interval",
-            "requested_quantity",
-            "filled_quantity",
-            "reference_price",
-            "execution_price",
-            "notional",
-            "fee",
-            "reason",
+            "direction",
+            "status",
+            "entry_signal_bartime",
+            "entry_time",
+            "entry_price",
+            "quantity",
+            "entry_fee",
+            "entry_reason",
+            "stop_loss_price",
+            "take_profit_price",
+            "exit_trigger_bartime",
+            "exit_time",
+            "exit_price",
+            "exit_fee",
+            "exit_reason",
+            "fill_assumption",
+            "return_rate",
+            "holding_bars",
         ]
-        orders = {order.client_order_id: order for order in result.orders}
-        rows = []
-        for fill in result.fills:
-            order = orders[fill.client_order_id]
-            rows.append(_trade_row(fill, order, run_id))
+        rows = [_trade_row(record) for record in records]
         _write_csv(path, fields, rows)
 
     @staticmethod
@@ -134,7 +132,8 @@ class BacktestRecordWriter:
             "status",
             "updated_time",
             "filled_quantity",
-            "reason",
+                "reason",
+                "trade_id",
             "source_bar_open_time",
             "source_bar_close_time",
         ]
@@ -156,6 +155,7 @@ class BacktestRecordWriter:
                     "updated_time": _timestamp(update.updated_at),
                     "filled_quantity": _number(update.filled_quantity),
                     "reason": update.reason or order.reason or "",
+                    "trade_id": order.trade_id or "",
                     "source_bar_open_time": _timestamp(order.source_bar_open_time),
                     "source_bar_close_time": _timestamp(order.source_bar_close_time),
                 }
@@ -163,28 +163,29 @@ class BacktestRecordWriter:
         _write_csv(path, fields, rows)
 
 
-def _trade_row(fill: Fill, order: Order, run_id: str) -> dict[str, object]:
-    notional = quantize_decimal(fill.quantity * fill.price)
+def _trade_row(record: TradeRecord) -> dict[str, object]:
     return {
-        "run_id": run_id,
-        "trade_id": fill.fill_id,
-        "intent_id": order.intent_id,
-        "client_order_id": fill.client_order_id,
-        "broker_order_id": fill.broker_order_id or "",
-        "signal_bar_open_time": _timestamp(order.source_bar_open_time),
-        "signal_bar_close_time": _timestamp(order.source_bar_close_time),
-        "order_submitted_time": _timestamp(order.submitted_at),
-        "execution_time": _timestamp(fill.filled_at),
-        "symbol": fill.symbol,
-        "side": fill.side.value,
-        "interval": order.source_interval or "",
-        "requested_quantity": _number(order.quantity),
-        "filled_quantity": _number(fill.quantity),
-        "reference_price": _number(fill.reference_price),
-        "execution_price": _number(fill.price),
-        "notional": _number(notional),
-        "fee": _number(fill.fee),
-        "reason": order.reason or "",
+        "trade_id": record.trade_id,
+        "symbol": record.symbol,
+        "interval": record.interval,
+        "direction": record.direction.value,
+        "status": record.status.value,
+        "entry_signal_bartime": _timestamp(record.entry_signal_bar_close_time),
+        "entry_time": _timestamp(record.entry_time),
+        "entry_price": _number(record.entry_price),
+        "quantity": _number(record.quantity),
+        "entry_fee": _number(record.entry_fee),
+        "entry_reason": record.entry_reason,
+        "stop_loss_price": _number(record.stop_loss_price),
+        "take_profit_price": _number(record.take_profit_price),
+        "exit_trigger_bartime": _timestamp(record.exit_trigger_bar_open_time),
+        "exit_time": _timestamp(record.exit_time),
+        "exit_price": _number(record.exit_price),
+        "exit_fee": _number(record.exit_fee),
+        "exit_reason": record.exit_reason or "",
+        "fill_assumption": record.fill_assumption or "",
+        "return_rate": _number(record.return_rate),
+        "holding_bars": "" if record.holding_bars is None else record.holding_bars,
     }
 
 

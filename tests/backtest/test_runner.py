@@ -40,7 +40,6 @@ def make_config(initial_cash: str = "200") -> BacktestConfig:
         initial_cash=initial_cash,
         taker_fee_rate="0",
         slippage_bps="0",
-        periods_per_year=105120,
         risk_config_path=Path("configs/risk.json"),
         instrument=InstrumentSpec(
             symbol="BTCUSDT",

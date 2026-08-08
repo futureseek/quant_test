@@ -23,7 +23,6 @@ class BacktestConfig:
     quote_currency: str
     taker_fee_rate: Decimal
     slippage_bps: Decimal
-    periods_per_year: int
     risk_config: RiskConfig
     instrument: InstrumentSpec | None = None
     risk_config_path: Path | None = None
@@ -34,8 +33,6 @@ class BacktestConfig:
             object.__setattr__(self, field_name, value)
             require_non_negative(value, field_name)
         require_non_blank(self.quote_currency, "quote_currency")
-        if self.periods_per_year <= 0:
-            raise ValueError("periods_per_year 必须大于 0")
         if self.instrument is not None and self.instrument.quote_currency != self.quote_currency:
             raise ValueError("InstrumentSpec 的 quote_currency 必须与回测配置一致")
         if self.risk_config.market.quote_currency != self.quote_currency:
@@ -48,7 +45,6 @@ class BacktestConfig:
         initial_cash: Decimal | int | float | str,
         taker_fee_rate: Decimal | int | float | str,
         slippage_bps: Decimal | int | float | str,
-        periods_per_year: int,
         risk_config_path: Path,
         instrument: InstrumentSpec | None = None,
     ) -> BacktestConfig:
@@ -59,7 +55,6 @@ class BacktestConfig:
             quote_currency=risk_config.market.quote_currency,
             taker_fee_rate=decimal_value(taker_fee_rate, "taker_fee_rate"),
             slippage_bps=decimal_value(slippage_bps, "slippage_bps"),
-            periods_per_year=periods_per_year,
             risk_config=risk_config,
             instrument=instrument,
             risk_config_path=risk_config_path,
@@ -171,7 +166,6 @@ class BacktestJobConfig:
                 initial_cash=execution["initial_cash"],
                 taker_fee_rate=execution["taker_fee_rate"],
                 slippage_bps=execution["slippage_bps"],
-                periods_per_year=int(execution["periods_per_year"]),
                 risk_config_path=_resolve_project_path(project_root, payload["risk_config_path"]),
                 instrument=resolved_instrument,
             )

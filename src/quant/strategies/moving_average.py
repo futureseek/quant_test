@@ -22,6 +22,8 @@ class MovingAverageCrossStrategy(CtaStrategy):
             self._fast_window = _integer_parameter(parameters, "fast_window")
             self._slow_window = _integer_parameter(parameters, "slow_window")
             self._order_quantity = _decimal_parameter(parameters, "order_quantity")
+            self._stop_loss_pct = _decimal_parameter(parameters, "stop_loss_pct")
+            self._take_profit_pct = _decimal_parameter(parameters, "take_profit_pct")
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("均线策略需要 fast_window、slow_window 和 order_quantity") from error
         if self._fast_window <= 0 or self._slow_window <= 0:
@@ -29,6 +31,10 @@ class MovingAverageCrossStrategy(CtaStrategy):
         if self._fast_window >= self._slow_window:
             raise ValueError("fast_window 必须小于 slow_window")
         require_positive(self._order_quantity, "order_quantity")
+        require_positive(self._stop_loss_pct, "stop_loss_pct")
+        require_positive(self._take_profit_pct, "take_profit_pct")
+        if self._stop_loss_pct >= Decimal("1"):
+            raise ValueError("stop_loss_pct 必须小于 1")
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> BarDecision:
         history = ctx.history(bar.symbol, bar.interval, self._slow_window + 1)
@@ -50,7 +56,7 @@ class MovingAverageCrossStrategy(CtaStrategy):
         position = ctx.portfolio.positions.get(bar.symbol)
         if previous_fast <= previous_slow and fast > slow and (
             position is None or position.quantity <= 0
-        ):
+        ) and not ctx.portfolio.open_order_ids:
             features["signal"] = Decimal("1")
             return BarDecision(
                 intents=(
@@ -61,26 +67,8 @@ class MovingAverageCrossStrategy(CtaStrategy):
                         side=OrderSide.BUY,
                         quantity=self._order_quantity,
                         reason="sma_golden_cross",
-                    ),
-                ),
-                features=features,
-            )
-        if (
-            previous_fast >= previous_slow
-            and fast < slow
-            and position is not None
-            and position.quantity > 0
-        ):
-            features["signal"] = Decimal("-1")
-            return BarDecision(
-                intents=(
-                    MarketOrderIntent(
-                        strategy_name=self.name,
-                        decided_at=ctx.now,
-                        symbol=bar.symbol,
-                        side=OrderSide.SELL,
-                        quantity=position.quantity,
-                        reason="sma_death_cross",
+                        stop_loss_pct=self._stop_loss_pct,
+                        take_profit_pct=self._take_profit_pct,
                     ),
                 ),
                 features=features,

@@ -91,6 +91,9 @@ class Order:
     source_bar_close_time: datetime | None = None
     source_interval: str | None = None
     reason: str | None = None
+    trade_id: str | None = None
+    stop_loss_pct: Decimal | None = None
+    take_profit_pct: Decimal | None = None
 
     def __post_init__(self) -> None:
         require_non_blank(self.intent_id, "intent_id")
@@ -105,6 +108,8 @@ class Order:
                 raise ValueError("source_bar_close_time 必须晚于 source_bar_open_time")
         if self.source_interval is not None and not self.source_interval.strip():
             raise ValueError("source_interval 不得为空")
+        if self.trade_id is not None:
+            require_non_blank(self.trade_id, "trade_id")
         if not self.client_order_id:
             object.__setattr__(self, "client_order_id", uuid4().hex)
         require_non_blank(self.client_order_id, "client_order_id")
@@ -113,6 +118,14 @@ class Order:
             object.__setattr__(self, field_name, converted)
         require_positive(self.quantity, "quantity")
         require_non_negative(self.filled_quantity, "filled_quantity")
+        if (self.stop_loss_pct is None) != (self.take_profit_pct is None):
+            raise ValueError("stop_loss_pct 与 take_profit_pct 必须同时提供")
+        for field_name in ("stop_loss_pct", "take_profit_pct"):
+            value = getattr(self, field_name)
+            if value is not None:
+                normalized = decimal_value(value, field_name)
+                object.__setattr__(self, field_name, normalized)
+                require_positive(normalized, field_name)
         if self.filled_quantity > self.quantity:
             raise ValueError("filled_quantity 不得大于 quantity")
         if self.status == OrderStatus.FILLED and self.filled_quantity != self.quantity:

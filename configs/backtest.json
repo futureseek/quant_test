@@ -4,8 +4,8 @@
     "root": "data/raw",
     "symbol": "BTCUSDT",
     "interval": "5m",
-    "start": "202606010000",
-    "end": "202606302355"
+    "start": "202607200000",
+    "end": "202607312355"
   },
   "instrument": {
     "symbol": "BTCUSDT",
@@ -22,19 +22,20 @@
     "parameters": {
       "fast_window": 20,
       "slow_window": 60,
-      "order_quantity": "0.001000"
+      "order_quantity": "0.001000",
+      "stop_loss_pct": "0.020000",
+      "take_profit_pct": "0.020000"
     }
   },
   "execution": {
     "initial_cash": "10000.000000",
     "taker_fee_rate": "0.001000",
-    "slippage_bps": "5.000000",
-    "periods_per_year": 105120
+    "slippage_bps": "5.000000"
   },
   "risk_config_path": "configs/risk.json",
   "output": {
     "root": "reports/backtests",
-    "run_id": "btc_m5_sma_202606_tick_aligned",
+    "run_id": "btc_m5_sma_20260720_31_tradeplan_2pct_no_equity",
     "kline_filename_template": "{symbol}_{interval_code}_Kline.csv",
     "trade_record_filename": "traderecord.csv",
     "order_record_filename": "orderrecord.csv",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 
@@ -12,6 +12,7 @@ from quant.backtest.historical_feed import HistoricalFeed
 from quant.backtest.records import KlineRecord
 from quant.backtest.risk import PreTradeRiskManager, RiskDecisionStatus
 from quant.backtest.simulated import SimBrokerGateway
+from quant.backtest.trades import TradePlan, TradeRecord, TradeStatus
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide
@@ -21,23 +22,14 @@ from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
 
 
 @dataclass(frozen=True, slots=True)
-class EquityPoint:
-    """每根已闭合 K 线后的账户估值。"""
-
-    timestamp: datetime
-    cash: Decimal
-    equity: Decimal
-
-
-@dataclass(frozen=True, slots=True)
 class BacktestResult:
-    """含完整运行审计和基础绩效的内存回测结果。"""
+    """回测完成后的订单、成交、交易与 K 线审计结果。"""
 
     orders: tuple[Order, ...]
     order_updates: tuple[OrderUpdate, ...]
     fills: tuple[Fill, ...]
+    trade_records: tuple[TradeRecord, ...]
     kline_records: tuple[KlineRecord, ...]
-    equity_curve: tuple[EquityPoint, ...]
     final_portfolio: PortfolioSnapshot
     config: BacktestConfig
 
@@ -179,11 +171,13 @@ class BacktestEngine:
         orders: list[Order] = []
         order_updates: list[OrderUpdate] = []
         fills: list[Fill] = []
+        trade_records: list[TradeRecord] = []
         kline_records: list[KlineRecord] = []
         pending_order_indexes: list[int] = []
-        equity_curve: list[EquityPoint] = []
         prices: dict[str, Decimal] = {}
         order_sequence = 0
+        trade_sequence = 0
+        active_trade: TradePlan | None = None
         last_bar: Bar | None = None
 
         initial_time = next(iter(self._feed)).open_time
@@ -194,9 +188,9 @@ class BacktestEngine:
         self._strategy.on_init(context)
         self._strategy.on_start(context)
 
-        for bar in self._feed:
+        for bar_sequence, bar in enumerate(self._feed, start=1):
             last_bar = bar
-            self._process_pending_orders(
+            active_trade, trade_sequence = self._process_pending_orders(
                 bar,
                 context,
                 portfolio,
@@ -206,6 +200,24 @@ class BacktestEngine:
                 order_updates,
                 fills,
                 pending_order_indexes,
+                prices,
+                trade_records,
+                active_trade,
+                trade_sequence,
+                bar_sequence,
+            )
+            active_trade = self._process_protective_exit(
+                bar,
+                bar_sequence,
+                active_trade,
+                context,
+                portfolio,
+                gateway,
+                risk_manager,
+                orders,
+                order_updates,
+                fills,
+                trade_records,
                 prices,
             )
             prices[bar.symbol] = bar.close
@@ -240,6 +252,7 @@ class BacktestEngine:
                 order_updates,
                 pending_order_indexes,
                 order_sequence,
+                active_trade,
             )
             close_snapshot = portfolio.snapshot(
                 bar.close_time,
@@ -247,13 +260,6 @@ class BacktestEngine:
                 self._open_order_ids(orders),
             )
             context.update(bar.close_time, close_snapshot)
-            equity_curve.append(
-                EquityPoint(
-                    timestamp=bar.close_time,
-                    cash=close_snapshot.cash,
-                    equity=close_snapshot.equity,
-                )
-            )
 
         if last_bar is None:  # HistoricalFeed 已保证非空，仅用于类型完备性。
             raise RuntimeError("历史数据不能为空")
@@ -277,8 +283,8 @@ class BacktestEngine:
             orders=tuple(orders),
             order_updates=tuple(order_updates),
             fills=tuple(fills),
+            trade_records=tuple(trade_records),
             kline_records=tuple(kline_records),
-            equity_curve=tuple(equity_curve),
             final_portfolio=final_portfolio,
             config=self._config,
         )
@@ -295,7 +301,11 @@ class BacktestEngine:
         fills: list[Fill],
         pending_order_indexes: list[int],
         prices: dict[str, Decimal],
-    ) -> None:
+        trade_records: list[TradeRecord],
+        active_trade: TradePlan | None,
+        trade_sequence: int,
+        bar_sequence: int,
+    ) -> tuple[TradePlan | None, int]:
         prices[bar.symbol] = bar.open
         context.update(
             bar.open_time,
@@ -348,6 +358,164 @@ class BacktestEngine:
             )
             self._strategy.on_order(context, fill_update)
             self._strategy.on_trade(context, simulated_fill)
+            if order.stop_loss_pct is not None and order.take_profit_pct is not None:
+                if active_trade is not None:
+                    raise RuntimeError("当前 MVP 不支持同时存在多笔活动交易")
+                source_bar_open_time = order.source_bar_open_time
+                source_bar_close_time = order.source_bar_close_time
+                stop_loss_pct = order.stop_loss_pct
+                take_profit_pct = order.take_profit_pct
+                assert source_bar_open_time is not None
+                assert source_bar_close_time is not None
+                assert stop_loss_pct is not None
+                assert take_profit_pct is not None
+                trade_sequence += 1
+                trade_id = f"bt-trade-{trade_sequence:08d}"
+                order = replace(order, trade_id=trade_id)
+                orders[index] = order
+                record = TradeRecord(
+                    trade_id=trade_id,
+                    symbol=order.symbol,
+                    interval=order.source_interval or "",
+                    direction=OrderSide.BUY,
+                    status=TradeStatus.OPEN,
+                    entry_signal_bar_open_time=source_bar_open_time,
+                    entry_signal_bar_close_time=source_bar_close_time,
+                    entry_time=simulated_fill.filled_at,
+                    entry_price=simulated_fill.price,
+                    quantity=simulated_fill.quantity,
+                    entry_fee=simulated_fill.fee,
+                    entry_reason=order.reason or "entry",
+                    stop_loss_price=quantize_decimal(
+                        simulated_fill.price * (Decimal("1") - stop_loss_pct)
+                    ),
+                    take_profit_price=quantize_decimal(
+                        simulated_fill.price * (Decimal("1") + take_profit_pct)
+                    ),
+                )
+                trade_records.append(record)
+                active_trade = TradePlan(
+                    record_index=len(trade_records) - 1,
+                    entry_order=order,
+                    entry_fill=simulated_fill,
+                    stop_loss_price=record.stop_loss_price,
+                    take_profit_price=record.take_profit_price,
+                    entry_bar_sequence=bar_sequence,
+                )
+        return active_trade, trade_sequence
+
+    def _process_protective_exit(
+        self,
+        bar: Bar,
+        bar_sequence: int,
+        active_trade: TradePlan | None,
+        context: _BacktestContext,
+        portfolio: _CashPortfolio,
+        gateway: SimBrokerGateway,
+        risk_manager: PreTradeRiskManager,
+        orders: list[Order],
+        order_updates: list[OrderUpdate],
+        fills: list[Fill],
+        trade_records: list[TradeRecord],
+        prices: dict[str, Decimal],
+    ) -> TradePlan | None:
+        if active_trade is None:
+            return None
+        trigger = self._protective_trigger(bar, active_trade)
+        if trigger is None:
+            return active_trade
+        reference_price, exit_reason, fill_assumption = trigger
+        order = Order(
+            intent_id=active_trade.entry_order.intent_id,
+            symbol=bar.symbol,
+            side=OrderSide.SELL,
+            quantity=active_trade.entry_fill.quantity,
+            submitted_at=bar.open_time,
+            client_order_id=f"{active_trade.entry_order.trade_id}-exit",
+            source_bar_open_time=bar.open_time,
+            source_bar_close_time=bar.close_time,
+            source_interval=bar.interval,
+            reason=exit_reason,
+            trade_id=active_trade.entry_order.trade_id,
+        )
+        accepted_update = OrderUpdate(
+            client_order_id=order.client_order_id,
+            status=OrderStatus.ACCEPTED,
+            updated_at=bar.open_time,
+        )
+        order = apply_order_update(order, accepted_update)
+        orders.append(order)
+        order_updates.append(accepted_update)
+        self._strategy.on_order(context, accepted_update)
+        simulated_fill = gateway.fill_protective_exit(order, bar, reference_price)
+        decision = risk_manager.assess(
+            order,
+            simulated_fill,
+            cash=portfolio.cash,
+            current_quantity=portfolio.quantities.get(order.symbol, Decimal("0")),
+            current_equity=portfolio.snapshot(
+                bar.open_time, prices, self._open_order_ids(orders)
+            ).equity,
+        )
+        if decision.status == RiskDecisionStatus.REJECTED:
+            raise RuntimeError(f"保护性退出被风控拒绝：{decision.reason}")
+        portfolio.apply_fill(simulated_fill)
+        filled_update = OrderUpdate(
+            client_order_id=order.client_order_id,
+            status=OrderStatus.FILLED,
+            updated_at=bar.open_time,
+            broker_order_id=simulated_fill.broker_order_id,
+            filled_quantity=simulated_fill.quantity,
+        )
+        orders[-1] = apply_order_update(order, filled_update)
+        order_updates.append(filled_update)
+        fills.append(simulated_fill)
+        context.update(
+            bar.open_time,
+            portfolio.snapshot(bar.open_time, prices, self._open_order_ids(orders)),
+        )
+        self._strategy.on_order(context, filled_update)
+        self._strategy.on_trade(context, simulated_fill)
+        record = trade_records[active_trade.record_index]
+        entry_cost = record.entry_price * record.quantity + record.entry_fee
+        net_return = quantize_decimal(
+            (
+                (simulated_fill.price - record.entry_price) * record.quantity
+                - record.entry_fee
+                - simulated_fill.fee
+            )
+            / entry_cost
+        )
+        trade_records[active_trade.record_index] = replace(
+            record,
+            status=TradeStatus.CLOSED,
+            exit_trigger_bar_open_time=bar.open_time,
+            exit_time=simulated_fill.filled_at,
+            exit_price=simulated_fill.price,
+            exit_fee=simulated_fill.fee,
+            exit_reason=exit_reason,
+            fill_assumption=fill_assumption,
+            return_rate=net_return,
+            holding_bars=bar_sequence - active_trade.entry_bar_sequence,
+        )
+        return None
+
+    @staticmethod
+    def _protective_trigger(
+        bar: Bar, trade: TradePlan
+    ) -> tuple[Decimal, str, str] | None:
+        if bar.open <= trade.stop_loss_price:
+            return bar.open, "stop_loss", "open_gap_stop"
+        if bar.open >= trade.take_profit_price:
+            return bar.open, "take_profit", "open_gap_take_profit"
+        stop_hit = bar.low <= trade.stop_loss_price
+        take_hit = bar.high >= trade.take_profit_price
+        if stop_hit:
+            assumption = "ohlc_stop_first" if take_hit else "ohlc_stop_loss"
+            return trade.stop_loss_price, "stop_loss", assumption
+        if take_hit:
+            return trade.take_profit_price, "take_profit", "ohlc_take_profit"
+        return None
 
     def _accept_intents(
         self,
@@ -358,6 +526,7 @@ class BacktestEngine:
         order_updates: list[OrderUpdate],
         pending_order_indexes: list[int],
         order_sequence: int,
+        active_trade: TradePlan | None,
     ) -> int:
         for intent in intents:
             if not isinstance(intent, MarketOrderIntent):
@@ -366,6 +535,15 @@ class BacktestEngine:
                 raise ValueError("意图标的必须与历史数据标的一致")
             if intent.decided_at != bar.close_time:
                 raise ValueError("意图 decided_at 必须等于当前 Bar 的 close_time")
+            if intent.side == OrderSide.BUY and active_trade is not None:
+                raise ValueError("当前 MVP 不支持活动交易期间再次开仓")
+            if intent.side == OrderSide.BUY and any(
+                order.status == OrderStatus.ACCEPTED
+                and order.stop_loss_pct is not None
+                and order.take_profit_pct is not None
+                for order in orders
+            ):
+                raise ValueError("当前 MVP 不支持存在待入场订单时再次开仓")
             order_sequence += 1
             order = Order(
                 intent_id=intent.intent_id,
@@ -378,6 +556,8 @@ class BacktestEngine:
                 source_bar_close_time=bar.close_time,
                 source_interval=bar.interval,
                 reason=intent.reason,
+                stop_loss_pct=intent.stop_loss_pct,
+                take_profit_pct=intent.take_profit_pct,
             )
             accepted_update = OrderUpdate(
                 client_order_id=order.client_order_id,

@@ -29,7 +29,6 @@ def test_job_config_loads_data_selection_and_execution_settings(tmp_path: Path) 
                     "initial_cash": "1000",
                     "taker_fee_rate": "0.001",
                     "slippage_bps": "5",
-                    "periods_per_year": 105120,
                 },
                 "risk_config_path": "configs/risk.json",
                 "output": {

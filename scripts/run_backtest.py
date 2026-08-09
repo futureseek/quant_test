@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
@@ -28,13 +31,83 @@ def run_backtest(config_path: Path) -> dict[str, Path]:
     strategy = create_strategy(job.strategy_name, job.strategy_parameters)
     feed = HistoricalFeed.from_selection(job.data)
     result = BacktestEngine(feed, strategy, job.execution).run()
-    return BacktestRecordWriter().write(
+    writer = BacktestRecordWriter()
+    paths = writer.write(
         result,
         job.output,
         symbol=job.data.symbol,
         interval=job.data.interval,
         feature_columns=strategy.feature_columns,
     )
+    paths["run_manifest"] = writer.write_run_manifest(
+        job.output,
+        _run_manifest(job, config_path),
+    )
+    return paths
+
+
+def _run_manifest(job: BacktestJobConfig, config_path: Path) -> dict[str, object]:
+    """为回测输出生成供后续绩效更新使用的输入快照。"""
+    instrument = job.execution.instrument
+    if instrument is None:  # run_backtest 已保证，仅为类型完备。
+        raise ValueError("回测任务必须包含 instrument 配置")
+    return {
+        "schema_version": 1,
+        "artifact_type": "backtest_run",
+        "created_at": _timestamp(datetime.now(UTC)),
+        "run_id": job.output.run_id,
+        "data": {
+            "symbol": job.data.symbol,
+            "interval": job.data.interval,
+            "start": _timestamp(job.data.start),
+            "end": _timestamp(job.data.end),
+        },
+        "instrument": {
+            "symbol": instrument.symbol,
+            "base_currency": instrument.base_currency,
+            "quote_currency": instrument.quote_currency,
+            "market_type": instrument.market_type.value,
+            "price_tick_size": _number(instrument.price_tick_size),
+            "quantity_step": _number(instrument.quantity_step),
+            "min_quantity": _number(instrument.min_quantity),
+            "min_notional": _number(instrument.min_notional),
+        },
+        "strategy": {
+            "name": job.strategy_name,
+            "parameters": dict(job.strategy_parameters),
+        },
+        "execution": {
+            "initial_cash": _number(job.execution.initial_cash),
+            "taker_fee_rate": _number(job.execution.taker_fee_rate),
+            "slippage_bps": _number(job.execution.slippage_bps),
+        },
+        "risk": {
+            "config_path": str(job.execution.risk_config_path),
+            "config_sha256": _file_sha256(job.execution.risk_config_path),
+        },
+        "provenance": {
+            "backtest_config_path": str(config_path),
+            "backtest_config_sha256": _file_sha256(config_path),
+        },
+    }
+
+
+def _timestamp(value: datetime) -> str:
+    return value.isoformat().replace("+00:00", "Z")
+
+
+def _number(value: Any) -> str:
+    return f"{value:f}"
+
+
+def _file_sha256(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def parse_args() -> argparse.Namespace:

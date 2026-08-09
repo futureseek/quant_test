@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -51,6 +52,23 @@ class BacktestRecordWriter:
         self._write_trades(trade_path, result.trade_records)
         self._write_orders(order_path, result, output.run_id)
         return {"kline": kline_path, "traderecord": trade_path, "orderrecord": order_path}
+
+    @staticmethod
+    def write_run_manifest(
+        output: BacktestOutputConfig,
+        manifest: Mapping[str, object],
+        *,
+        filename: str = "run_manifest.json",
+    ) -> Path:
+        """固化本轮回测的不可变输入快照，供后续绩效模块追溯。"""
+        if Path(filename).name != filename or not filename.endswith(".json"):
+            raise ValueError("运行快照文件名必须是当前目录下的 .json 文件")
+        path = output.run_directory / filename
+        path.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        return path
 
     @staticmethod
     def _write_klines(

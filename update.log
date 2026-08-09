@@ -42,3 +42,14 @@
 - 收敛回测职责：移除内存 `equity_curve`、基础指标实现和年化因子配置；回测仅输出 K 线、订单和交易原始记录。整体收益、回撤与 Sharpe 等由后续 reporting 流程从 `traderecord.csv` 按筛选规则独立计算。
 
 下一步：实现独立的交易绩效更新流程，读取 `traderecord.csv` 并先完成已平仓交易的筛选、交易次数、胜率、单笔收益率汇总与基础报告；整体权益、回撤和年化指标仅在明确 reporting 口径后再添加。
+
+20260809
+
+- 完成独立 `quant.performance` 绩效更新模块：由 `configs/performance.json` 定位回测原始输出，读取 `traderecord.csv` 与不可变的 `run_manifest.json`，生成 `reports/performance/{run_id}/trade_performance.parquet`、`performance_summary.parquet` 和带输入 SHA-256 的 `manifest.json`；生成结果继续位于 Git 忽略的 `reports/`，不提交。
+- 明确绩效数据契约：交易明细使用 `position_side=long|short` 与明确的 `entry_order_side`、`exit_order_side`；兼容当前回测旧字段 `direction=buy/sell`。当前回测器仍是现货 cash-only，只会实际生成 long，但绩效计算已支持 short。
+- 固化交易级计算口径：long/short 分别按方向计算 `gross_pnl`，再扣除进出场手续费得到 `net_pnl`；`return_rate = net_pnl / (entry_notional + entry_fee)`。已平仓交易会被重新计算并与原始收益率核对，不一致即失败；未平仓交易保留明细但不进入 PnL、胜率和收益率统计。
+- 当前汇总只提供交易级统计：总/开/平仓数、胜负/持平数、止盈止损数、已平仓毛收益/费用/净收益、胜率、Profit Factor、单笔收益率与持仓 Bar 分布；所有金额与收益率按四舍五入保留 6 位。账户权益、回撤、年化、波动率和 Sharpe 暂不计算。
+- 回测输出新增 `run_manifest.json`，固化数据、合约、策略、成本、风控配置和输入配置哈希，避免绩效更新依赖已变化的配置文件。
+- 使用 2026-07-20 至 2026-07-31 BTCUSDT 5 分钟真实数据完成端到端验证：生成 1 笔已平仓 long 止盈交易，`net_pnl=1.123598 USDT`、`return_rate=0.017453`、`holding_bars=67`，与原始交易记录一致。
+
+下一步：让策略回测页面读取 `performance_summary.parquet` 与 `trade_performance.parquet` 展示交易级指标和逐笔明细；账户级权益/回撤等指标需先明确资金占用、仓位重叠、未平仓估值与保证金口径后，再在绩效层扩展。

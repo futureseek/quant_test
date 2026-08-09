@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "source": {
+    "type": "backtest",
+    "root": "reports/backtests",
+    "run_id": "btc_m5_sma_20260720_31_tradeplan_2pct_no_equity",
+    "trade_record_filename": "traderecord.csv",
+    "run_manifest_filename": "run_manifest.json"
+  },
+  "output": {
+    "root": "reports/performance",
+    "summary_filename": "performance_summary.parquet",
+    "trade_filename": "trade_performance.parquet",
+    "manifest_filename": "manifest.json"
+  }
+}

@@ -1,14 +1,65 @@
 # 回测绩效指标口径
 
-**状态：** 讨论稿 v0.2
+**状态：** 已落地 MVP v1.0
 **更新时间：** 2026-08-09
 **适用范围：** 本项目的历史回测、模拟交易与研究报告。
 
 本文件只定义绩效指标的输入、计算方式和年化尺度。策略报告、仪表盘和参数优化应复用这些定义；若新增或改变指标，必须先更新本文件并在运行结果中记录版本。
 
-当前回测内核不保存或输出权益曲线，也不计算整体绩效。它只输出交易级 `traderecord.csv`：已平仓交易含 `return_rate`，未平仓交易为 `status=open` 且收益字段为空。后续 reporting 流程先筛选 `status=closed`，再按本文件生成统计结果；如需要权益曲线、回撤、年化收益或 Sharpe，应在 reporting 层由交易记录派生，不得重新写入回测内核。
+当前回测内核不保存或输出权益曲线，也不计算整体绩效。它只输出交易级 `traderecord.csv`：已平仓交易含 `return_rate`，未平仓交易为 `status=open` 且收益字段为空。`quant.performance` 独立读取交易记录和同目录的 `run_manifest.json`，将结果写入 `reports/performance/{run_id}/` 的 Parquet；看板只读取该 Parquet，不重新计算。
 
-## 1. 通用约定
+## 0. 已落地 MVP
+
+运行命令：
+
+```powershell
+.\.venv\Scripts\python.exe -m quant.performance --config configs\performance.json
+```
+
+输入为 `reports/backtests/{run_id}/traderecord.csv` 与同目录不可变的 `run_manifest.json`。更新器校验输入哈希、`trade_id` 唯一性、状态字段、时间顺序、数值合法性和交易记录与运行快照的标的/周期一致性；它会复算每笔已平仓交易的收益率，若与原始 `return_rate` 不一致则失败，不静默修正。
+
+输出目录为 `reports/performance/{run_id}/`：
+
+| 文件 | 粒度 | 内容 |
+|---|---|---|
+| `trade_performance.parquet` | 一笔交易一行 | 原始交易事实、持仓方向、开/平仓订单方向、名义金额、毛/净收益、费用、单笔收益率、胜负分类与持仓秒数。未平仓交易保留，但 PnL/收益字段为 `null`。 |
+| `performance_summary.parquet` | 一轮运行一行 | 交易数量、已平仓收益汇总、胜率、Profit Factor、单笔收益率和持仓 Bar 的分布、止盈/止损数量及元数据。 |
+| `manifest.json` | 一次更新一份 | 输入路径与 SHA-256、运行快照 SHA-256、口径版本、生成时间、配置和计算范围。 |
+
+所有金额和收益率均为 Decimal、`ROUND_HALF_UP` 保留 6 位小数；时间均为 UTC。`performance_summary.parquet` 当前没有账户级总收益率、权益曲线、最大回撤、年化收益、波动率或 Sharpe。
+
+### 0.1 持仓方向与订单方向
+
+绩效以 `position_side` 表示完整交易方向，不能和单笔订单方向混淆：
+
+| `position_side` | `entry_order_side` | `exit_order_side` |
+|---|---|---|
+| `long` | `buy` | `sell` |
+| `short` | `sell` | `buy` |
+
+兼容当前回测的旧 `direction` 字段：`direction=buy` 映射为 `long`，`direction=sell` 映射为 `short`。未来新的交易记录应直接写入三项明确字段。当前回测引擎本身仍是现货 cash-only，实际只会产生 `long`；绩效模块已可计算 long 与 short。
+
+### 0.2 单笔损益与统计范围
+
+对于已平仓交易，设 `Q=quantity`、`P_e=entry_price`、`P_x=exit_price`：
+
+```text
+entry_notional = P_e × Q
+exit_notional  = P_x × Q
+
+long  gross_pnl = exit_notional - entry_notional
+short gross_pnl = entry_notional - exit_notional
+
+total_fee = entry_fee + exit_fee
+net_pnl = gross_pnl - total_fee
+return_rate = net_pnl / (entry_notional + entry_fee)
+```
+
+滑点已包含在回测输出的实际成交价中，因而自然反映在 `gross_pnl`；手续费单独计入 `total_fee`。`net_pnl` 单位为 `quote_currency`。`return_rate` 是开仓名义本金口径的交易收益率，不是杠杆账户收益率。
+
+汇总时仅 `status=closed` 交易参与 PnL、胜率、收益率与持仓期统计；`status=open` 仅参与总数和未平仓数。`net_pnl > 0` 为 win，`< 0` 为 loss，等于 0 为 breakeven 且计入胜率分母。没有已平仓交易时，无法计算的比例/统计量写 `null`，绝不以 `0` 代替。`profit_factor = sum(win net_pnl) / abs(sum(loss net_pnl))`；没有亏损交易时写 `null`，避免无穷大被误读。
+
+## 1. 后续账户级指标的预定义口径
 
 - 所有收益、波动率、回撤和胜率均以小数表达；展示层再转换为百分比。
 - 所有指标最终结果统一按 `ROUND_HALF_UP` 保留小数点后 6 位；中间计算保留完整 `Decimal` 精度，避免逐步截断累计误差。

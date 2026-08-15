@@ -57,3 +57,16 @@
 - 更新看板首页状态，标识数据、回测、交易记录、绩效 Parquet 与展示层的 MVP 链路已贯通；新增页面与读取层测试，使用真实绩效 Parquet 验证页面渲染。
 
 下一步：让策略回测页面读取 `performance_summary.parquet` 与 `trade_performance.parquet` 展示交易级指标和逐笔明细；账户级权益/回撤等指标需先明确资金占用、仓位重叠、未平仓估值与保证金口径后，再在绩效层扩展。
+
+20260816
+
+- 完成项目总体路线和三大模块未来建设规划的评审，形成 `project-roadmap.md`、`data-platform-roadmap.md`、`strategy-trading-platform-roadmap.md`、`performance-research-platform-roadmap.md` 与 `visualization-platform-roadmap.md` 五份正式 v1.0 基线。
+- 数据平台基线明确 Binance USDⓈ-M、1 分钟主事实、成交价/标记价格/资金费率/合约规则、Decimal(38,18)、内容哈希 `dataset_id`、Dataset Manifest、白名单、周期聚合、每日更新和实时缺口恢复。
+- 策略与交易基线明确单向逐仓、long/short、市价订单意图、风险预算仓位、订单/成交/账本、策略 `check_exit()` 优先于入场、止损优先和跳空成交；入场与退出在可靠价格暂不可用时延迟至首个可成交时点，平台另行提供默认 5 小时的可配置最大持仓保护。
+- 固化首版保守风险默认值：单笔计划风险为权益的 0.25%，最多 2 个并发持仓，总名义敞口不超过权益的 1.0 倍，杠杆上限 3 倍，当日损失 1% 后禁止新开仓，高水位回撤 3% 后进入人工确认。
+- 新增独立绩效与研究平台规划；`performance-metrics-spec.md` 升级为回测、模拟、实盘复盘和所有页面共用的通用指标规范。规划覆盖账户级绩效、可选 `experiment_id`、多运行比较、归因、研究报告及模拟/实盘复盘，首版不自动进行参数优化。
+- Streamlit 定位升级为跨模块本地投研控制台：首版支持数据更新、单轮回测和用户手动发起绩效更新；统一任务状态、日志和产物引用，首版同步执行并使用文件任务目录，后续再引入独立 Worker 和 SQLite/DuckDB。
+- 同步重写根 `README.md` 和 `app/README.md`，移除过时的按周路线，改为当前现货 MVP 状态、正式文档入口、已确认目标基线、开发顺序和 Streamlit 控制台边界。
+- 文档相对链接检查、`git diff --check` 和 Ruff 均通过；现有测试保持 52 个全部通过。
+
+下一步：按正式基线进入 Data Phase 0，先固化永续标准数据 Schema、目录、Decimal/UTC、内容哈希 Dataset Manifest 和现货/永续隔离，再推进 Trading Phase 0/1 与 Visualization Phase 0/1。

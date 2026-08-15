@@ -1,6 +1,8 @@
-# 数据看板使用说明
+# Streamlit 投研看板使用说明
 
-本目录是同一个 Streamlit 数据看板应用的入口与页面集合。页面只读取本地已有数据和绩效产物，不会自动下载数据、运行回测或更新绩效。
+`app/` 是当前本地 Streamlit 看板，也是未来投研控制台的页面入口。
+
+当前版本仍是只读 MVP：页面读取本地市场数据和绩效产物，不会自动下载数据、运行回测或更新绩效。数据更新、回测和绩效更新迁移到页面的建设方案见 [Streamlit 投研控制台规划](../research/visualization-platform-roadmap.md)。
 
 ## 启动
 
@@ -10,31 +12,38 @@
 .\.venv\Scripts\streamlit.exe run app\Home.py
 ```
 
-浏览器打开命令行提示的本地地址，默认是 <http://localhost:8501>。启动一次即可在侧边栏切换全部页面：
+默认在本地浏览器打开 `http://localhost:8501`。
 
-- **市场数据**：读取 `data/raw/` 中已有的 K 线 Parquet，展示最新完整交易日的 K 线。
-- **策略回测**：当前保留为后续策略运行入口。
-- **绩效分析**：读取 `reports/performance/{run_id}/` 下已经生成的绩效 Parquet，展示汇总指标与逐笔交易，并支持按状态、持仓方向和退出原因筛选。
+当前页面：
 
-## 只查看当前绩效
+- **首页**：展示当前 MVP 和研究工作流；
+- **市场数据**：读取 `data/raw/` 中已有 K 线 Parquet，展示最新完整交易日；
+- **策略回测**：当前为占位页，Visualization Phase 1 将提供配置、确认、执行、日志和结果闭环；
+- **绩效分析**：读取 `reports/performance/{run_id}/` 中已经生成的绩效 Parquet，展示交易级汇总和逐笔交易。
 
-若此前已经完成回测并生成了 `reports/performance/{run_id}/performance_summary.parquet` 和 `trade_performance.parquet`，直接执行上面的 Streamlit 启动命令即可；**不需要重新跑回测**。
+## 当前运行流程
 
-## 更新已有回测的绩效
+如果回测尚未运行：
 
-若 `reports/backtests/{run_id}/` 中已有 `traderecord.csv` 和 `run_manifest.json`，但尚未生成或想重算绩效产物：
+```powershell
+.\.venv\Scripts\python.exe scripts\run_backtest.py --config configs\backtest.json
+```
 
-1. 编辑 `configs/performance.json` 中的 `source.run_id`，使其指向对应回测运行目录。
-2. 在项目根目录执行：
+如果回测已经生成 `traderecord.csv` 和 `run_manifest.json`，编辑 `configs/performance.json` 中的 `source.run_id`，再执行：
 
-   ```powershell
-   .\.venv\Scripts\python.exe -m quant.performance --config configs\performance.json
-   ```
+```powershell
+.\.venv\Scripts\python.exe -m quant.performance --config configs\performance.json
+```
 
-3. 回到已启动的看板页面。Streamlit 会自动刷新；若未刷新，按页面右上角的重新运行按钮。
+绩效产物生成后，Streamlit 页面会从 `reports/performance/` 发现并展示结果。
 
-该命令只读取已有交易记录并更新 `reports/performance/` 中的 Parquet，**不执行回测**。
+## 未来控制台边界
 
-## 结果不存在时
+第一版控制台将支持：
 
-仅当 `reports/backtests/{run_id}/` 也不存在时，才需要先运行回测，再执行上述绩效更新命令。`reports/` 内的运行结果属于本地生成物，默认不提交 Git。
+- 数据下载、更新和质量检查；
+- 单轮回测配置与执行；
+- 用户手动发起绩效更新；
+- 统一任务状态、日志、失败原因和产物跳转。
+
+页面只调用应用服务，不在 Streamlit 中实现下载、回测、交易或绩效算法。页面不提供任意命令执行、覆盖已有运行或真实下单能力。实时模拟盘由独立 Runner 运行，Streamlit 后续只负责受控启停和状态监控。

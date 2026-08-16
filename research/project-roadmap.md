@@ -248,6 +248,8 @@ RUNNING
 3. [`performance-research-platform-roadmap.md`](performance-research-platform-roadmap.md)：绩效与研究；
 4. [`visualization-platform-roadmap.md`](visualization-platform-roadmap.md)：跨模块 Streamlit 展示与任务控制。
 
+执行顺序、任务依赖、专项验收和每项任务完成后的新增效果由 [`development-tasks.md`](development-tasks.md) 维护；该任务表在模块基线之上组织开发，不重新定义模块职责或指标口径。
+
 每份模块文档需明确：现状与差距、职责与非职责、输入输出契约、配置、阶段任务、验收标准、失败处理以及暂不实现内容。后一份文档必须服从已确认的总体路线和前序数据契约；如需修改已确认决策，应显式提出并回到对应文档评审。
 
 ## 11. 留待对应阶段确认的问题

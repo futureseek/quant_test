@@ -48,6 +48,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 
 | 文档 | 用途 |
 |---|---|
+| [主开发任务表](research/development-tasks.md) | 任务顺序、依赖、开发内容、验收方法和完成后的效果 |
 | [总体路线](research/project-roadmap.md) | 项目定位、三模块边界、总体阶段和准入条件 |
 | [数据与运行时特征规划](research/data-platform-roadmap.md) | 数据契约、质量、版本、白名单、每日更新和实时行情 |
 | [策略与交易平台规划](research/strategy-trading-platform-roadmap.md) | 策略、订单、账本、风控、执行、恢复和实盘准备 |

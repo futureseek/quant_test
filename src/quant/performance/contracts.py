@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Final
+from typing import Final, TypeAlias
 
 import polars as pl
 
 METRICS_SPEC_VERSION: Final = "1.0"
 DECIMAL_TYPE: Final = pl.Decimal(precision=38, scale=6)
+PolarsSchemaType: TypeAlias = pl.DataType | type[pl.DataType]
 
 
 class PositionSide(StrEnum):
@@ -36,7 +37,7 @@ class TradeResult(StrEnum):
     BREAKEVEN = "breakeven"
 
 
-TRADE_PERFORMANCE_SCHEMA: Final[dict[str, pl.DataType]] = {
+TRADE_PERFORMANCE_SCHEMA: Final[dict[str, PolarsSchemaType]] = {
     "run_id": pl.String,
     "source_type": pl.String,
     "quote_currency": pl.String,
@@ -74,7 +75,7 @@ TRADE_PERFORMANCE_SCHEMA: Final[dict[str, pl.DataType]] = {
 }
 
 
-PERFORMANCE_SUMMARY_SCHEMA: Final[dict[str, pl.DataType]] = {
+PERFORMANCE_SUMMARY_SCHEMA: Final[dict[str, PolarsSchemaType]] = {
     "run_id": pl.String,
     "source_type": pl.String,
     "metrics_spec_version": pl.String,

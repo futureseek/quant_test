@@ -13,22 +13,18 @@ from quant.data.binance import (
 
 def test_build_monthly_url() -> None:
     assert build_monthly_url("btcusdt", "5m", "2026-06") == (
-        "https://data.binance.vision/data/spot/monthly/klines/"
-        "BTCUSDT/5m/BTCUSDT-5m-2026-06.zip"
+        "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-06.zip"
     )
 
 
 def test_build_daily_url() -> None:
     assert build_daily_url("BTCUSDT", "5m", "2026-07-25") == (
-        "https://data.binance.vision/data/spot/daily/klines/"
-        "BTCUSDT/5m/BTCUSDT-5m-2026-07-25.zip"
+        "https://data.binance.vision/data/spot/daily/klines/BTCUSDT/5m/BTCUSDT-5m-2026-07-25.zip"
     )
 
 
 def test_parse_klines_csv_converts_microsecond_timestamps_to_utc() -> None:
-    contents = (
-        b"1780272000000000,100,102,99,101,2,1780272299999999,201,4,1,100,0\n"
-    )
+    contents = b"1780272000000000,100,102,99,101,2,1780272299999999,201,4,1,100,0\n"
     frame = parse_klines_csv(contents, "BTCUSDT", "5m")
     assert frame.columns[:3] == ["symbol", "interval", "open_time"]
     assert str(frame.schema["open_time"]) == "Datetime(time_unit='us', time_zone='UTC')"

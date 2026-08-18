@@ -120,9 +120,7 @@ def _write_fixture_run(tmp_path: Path, rows: list[dict[str, str]]) -> Path:
         "strategy": {"name": "moving_average", "parameters": {"fast_window": 20}},
         "execution": {"initial_cash": "1000"},
     }
-    (backtest_directory / "run_manifest.json").write_text(
-        json.dumps(manifest), encoding="utf-8"
-    )
+    (backtest_directory / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     with (backtest_directory / "traderecord.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()

@@ -11,11 +11,15 @@ from typing import Any
 
 import polars as pl
 
-from quant.performance.contracts import PERFORMANCE_SUMMARY_SCHEMA, TRADE_PERFORMANCE_SCHEMA
+from quant.performance.contracts import (
+    PERFORMANCE_SUMMARY_SCHEMA,
+    TRADE_PERFORMANCE_SCHEMA,
+    PolarsSchemaType,
+)
 
 
 def dataframe_from_rows(
-    rows: list[Mapping[str, object]], schema: Mapping[str, pl.DataType]
+    rows: list[Mapping[str, object]], schema: Mapping[str, PolarsSchemaType]
 ) -> pl.DataFrame:
     """按显式 schema 创建 DataFrame，保证空结果也具备稳定字段。"""
     return pl.DataFrame(rows, schema=dict(schema), strict=True)

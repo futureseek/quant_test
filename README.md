@@ -76,11 +76,10 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 
 ## 当前开发顺序
 
-1. Data Phase 0：标准数据契约、目录、Decimal、UTC、Manifest 和现货/永续隔离；
-2. Trading Phase 0/1：领域契约回归和永续历史账本；
-3. Visualization Phase 0/1：运行发现、任务模型、数据/回测/绩效控制；
-4. Performance Phase 1：账户快照和账户级绩效；
-5. 完成正式策略研究后，再进入实时模拟盘建设。
+1. `ENG-001` 质量门禁已完成；
+2. 当前执行 `DATA-001`：永续标准数据契约、目录、Decimal、UTC 和现货/永续隔离；
+3. 完成 `DATA-001`～`DATA-008` 的数据最小闭环后，进入永续交易闭环；
+4. 再推进 Streamlit 控制、账户级绩效、正式策略研究和实时模拟盘。
 
 每个阶段以验收条件为准，不因代码完成或日期到达自动升级。
 
@@ -98,6 +97,14 @@ tests/                单元测试与集成测试
 ```
 
 ## 使用当前 MVP
+
+运行完整工程质量门禁：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_quality.py
+```
+
+该入口会依次执行 pytest、Ruff lint、Ruff 格式检查、strict mypy 和 Git 差异格式检查，任一检查失败即停止。
 
 运行回测：
 

@@ -25,21 +25,20 @@
 除任务表中的专项验收外，每个任务都必须满足：
 
 1. 新行为有自动化测试，错误和边界路径不能只靠人工验证；
-2. `pytest`、Ruff 和 mypy 质量门禁全部通过；
+2. `pytest`、Ruff lint、Ruff format 和 strict mypy 质量门禁全部通过；
 3. 相同输入重复执行得到相同内容结果，运行 ID/生成时间等非确定字段除外；
 4. 不覆盖用户已有数据、运行和报告；
 5. 配置、Schema、Manifest 或公开接口变化同步更新对应文档；
 6. `update.log` 记录完成内容、验证结果和下一任务；
-7. 一个任务对应一个聚焦的 Git 提交，提交前执行 `git diff --check`。
+7. 一个任务对应一个聚焦的 Git 提交，提交前通过统一质量入口中的 Git 差异格式检查。
 
 统一检查命令：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m ruff check .
-.\.venv\Scripts\python.exe -m mypy
-git diff --check
+.\.venv\Scripts\python.exe scripts\check_quality.py
 ```
+
+该入口按顺序执行 pytest、Ruff lint、Ruff format、strict mypy 和 `git diff --check HEAD`，任一检查失败即停止。
 
 涉及真实外部数据或实时运行时，自动化测试通过只是必要条件，还必须完成任务表中列出的真实数据/连续运行验收。
 
@@ -48,8 +47,8 @@ git diff --check
 - 当前已有 Binance 现货月度/日度 K 线下载、基础质量检查和 Parquet；
 - 当前回测是单标的、单周期、long-only、cash-only；
 - 已有订单、成交、交易记录、交易级绩效 Parquet 和只读 Streamlit 页面；
-- 现有测试为 52 个，pytest 和 Ruff 通过；
-- mypy 当前因 `quant` 包缺少 `py.typed` 标记而失败；
+- 现有测试为 54 个，pytest、Ruff lint、Ruff format 和 strict mypy 统一门禁全部通过；
+- `quant` 已作为 PEP 561 typed package 发布，wheel 包含 `py.typed`；
 - 正式目标是 Binance USDⓈ-M、1m 主事实、5m 首个策略周期、long/short、逐仓和风险预算仓位；
 - `.env.example` 当前未纳入版本控制，后续涉及外部账户前再按凭证边界单独处理。
 
@@ -94,7 +93,7 @@ git diff --check
 
 ### ENG-001：修复并固化项目质量门禁
 
-**状态：** `TODO`
+**状态：** `DONE`
 **依赖：** 无
 
 开发内容：
@@ -107,10 +106,10 @@ git diff --check
 
 验收方式：
 
-- 四条统一检查命令全部退出码为 0；
+- 统一质量入口执行的五项检查全部退出码为 0；
 - 构建 wheel 后确认包含 `quant/py.typed`；
 - 安装构建产物后 mypy 能识别 `quant`，不再报告“missing py.typed marker”；
-- 现有 52 个测试全部通过。
+- 现有 52 个回归测试和新增的 2 个质量入口测试全部通过。
 
 新增效果：
 
@@ -1386,17 +1385,16 @@ git diff --check
 
 ## 14. 近期执行队列
 
-当前从以下任务顺序开始，每完成一项再移动到下一项：
+`ENG-001` 已完成。当前从以下任务顺序继续，每完成一项再移动到下一项：
 
-1. `ENG-001`：修复并固化质量门禁；
-2. `DATA-001`：永续目录与五类标准契约；
-3. `DATA-002`：USDⓈ-M 原始来源适配；
-4. `DATA-003`：Decimal 标准化；
-5. `DATA-004`：质量规则和发布阻断；
-6. `DATA-005`：Dataset Manifest 与原子发布；
-7. `DATA-006`：BTCUSDT 2026-07 单月真实闭环；
-8. `DATA-007`：1m 聚合和原生 5m 对照；
-9. `DATA-008`：按 dataset_id 接入回测与预热；
-10. `TRADE-001`：开始永续交易领域契约升级。
+1. `DATA-001`：永续目录与五类标准契约；
+2. `DATA-002`：USDⓈ-M 原始来源适配；
+3. `DATA-003`：Decimal 标准化；
+4. `DATA-004`：质量规则和发布阻断；
+5. `DATA-005`：Dataset Manifest 与原子发布；
+6. `DATA-006`：BTCUSDT 2026-07 单月真实闭环；
+7. `DATA-007`：1m 聚合和原生 5m 对照；
+8. `DATA-008`：按 dataset_id 接入回测与预热；
+9. `TRADE-001`：开始永续交易领域契约升级。
 
 执行中发现上游契约无法满足真实数据或交易规则时，先更新相应正式规划和本任务表，再修改公开接口或调整任务顺序。

@@ -32,6 +32,7 @@ packages = ["src/quant"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+cache_dir = ".cache/pytest"
 
 [tool.ruff]
 line-length = 100
@@ -44,3 +45,10 @@ select = ["E", "F", "I", "UP"]
 python_version = "3.11"
 strict = true
 packages = ["quant"]
+# NumPy 2.5 uses Python 3.12-only syntax in its stubs. Keep checking quant
+# against the declared Python 3.11 baseline without following that external stub.
+follow_imports_for_stubs = true
+
+[[tool.mypy.overrides]]
+module = ["numpy", "numpy.*"]
+follow_imports = "skip"

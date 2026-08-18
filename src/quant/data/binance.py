@@ -9,6 +9,7 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Literal, cast
 from urllib.request import Request, urlopen
 
 import polars as pl
@@ -81,7 +82,7 @@ def fetch_bytes(url: str, timeout_seconds: float = 30.0) -> bytes:
     """下载公开文件，不需要 API 凭证。"""
     request = Request(url, headers={"User-Agent": "quant-research/0.1"})
     with urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310
-        return response.read()
+        return cast(bytes, response.read())
 
 
 def expected_sha256(checksum_contents: bytes) -> str:
@@ -113,29 +114,29 @@ def parse_klines_csv(contents: bytes, symbol: str, interval: str) -> pl.DataFram
     if has_header:
         frame = frame.rename(dict(zip(frame.columns, KLINE_COLUMNS, strict=True)))
 
-    time_unit = "us" if int(frame.get_column("open_time").max()) >= 10**15 else "ms"
-    return (
-        frame.select(
-            pl.lit(symbol.upper()).alias("symbol"),
-            pl.lit(interval).alias("interval"),
-            pl.from_epoch(pl.col("open_time").cast(pl.Int64), time_unit=time_unit)
-            .dt.replace_time_zone("UTC")
-            .alias("open_time"),
-            pl.from_epoch(pl.col("close_time").cast(pl.Int64), time_unit=time_unit)
-            .dt.replace_time_zone("UTC")
-            .alias("close_time"),
-            pl.col("open").cast(pl.Float64),
-            pl.col("high").cast(pl.Float64),
-            pl.col("low").cast(pl.Float64),
-            pl.col("close").cast(pl.Float64),
-            pl.col("volume").cast(pl.Float64),
-            pl.col("quote_volume").cast(pl.Float64),
-            pl.col("trade_count").cast(pl.Int64),
-            pl.col("taker_buy_base_volume").cast(pl.Float64),
-            pl.col("taker_buy_quote_volume").cast(pl.Float64),
-        )
-        .sort("open_time")
-    )
+    maximum_open_time = frame.get_column("open_time").max()
+    if not isinstance(maximum_open_time, int):
+        raise ValueError("open_time 必须包含整数时间戳")
+    time_unit: Literal["us", "ms"] = "us" if maximum_open_time >= 10**15 else "ms"
+    return frame.select(
+        pl.lit(symbol.upper()).alias("symbol"),
+        pl.lit(interval).alias("interval"),
+        pl.from_epoch(pl.col("open_time").cast(pl.Int64), time_unit=time_unit)
+        .dt.replace_time_zone("UTC")
+        .alias("open_time"),
+        pl.from_epoch(pl.col("close_time").cast(pl.Int64), time_unit=time_unit)
+        .dt.replace_time_zone("UTC")
+        .alias("close_time"),
+        pl.col("open").cast(pl.Float64),
+        pl.col("high").cast(pl.Float64),
+        pl.col("low").cast(pl.Float64),
+        pl.col("close").cast(pl.Float64),
+        pl.col("volume").cast(pl.Float64),
+        pl.col("quote_volume").cast(pl.Float64),
+        pl.col("trade_count").cast(pl.Int64),
+        pl.col("taker_buy_base_volume").cast(pl.Float64),
+        pl.col("taker_buy_quote_volume").cast(pl.Float64),
+    ).sort("open_time")
 
 
 def output_paths(output_dir: Path, symbol: str, interval: str, month: str) -> tuple[Path, Path]:

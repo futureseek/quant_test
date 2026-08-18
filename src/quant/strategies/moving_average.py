@@ -54,9 +54,12 @@ class MovingAverageCrossStrategy(CtaStrategy):
         if previous_fast is None or previous_slow is None:
             return BarDecision(features=features)
         position = ctx.portfolio.positions.get(bar.symbol)
-        if previous_fast <= previous_slow and fast > slow and (
-            position is None or position.quantity <= 0
-        ) and not ctx.portfolio.open_order_ids:
+        if (
+            previous_fast <= previous_slow
+            and fast > slow
+            and (position is None or position.quantity <= 0)
+            and not ctx.portfolio.open_order_ids
+        ):
             features["signal"] = Decimal("1")
             return BarDecision(
                 intents=(

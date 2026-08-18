@@ -501,9 +501,7 @@ class BacktestEngine:
         return None
 
     @staticmethod
-    def _protective_trigger(
-        bar: Bar, trade: TradePlan
-    ) -> tuple[Decimal, str, str] | None:
+    def _protective_trigger(bar: Bar, trade: TradePlan) -> tuple[Decimal, str, str] | None:
         if bar.open <= trade.stop_loss_price:
             return bar.open, "stop_loss", "open_gap_stop"
         if bar.open >= trade.take_profit_price:

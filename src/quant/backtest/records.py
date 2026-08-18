@@ -150,8 +150,8 @@ class BacktestRecordWriter:
             "status",
             "updated_time",
             "filled_quantity",
-                "reason",
-                "trade_id",
+            "reason",
+            "trade_id",
             "source_bar_open_time",
             "source_bar_close_time",
         ]

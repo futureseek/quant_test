@@ -240,9 +240,7 @@ def _row_optional_text(row: Mapping[str, str | None], field_name: str) -> str | 
     return normalized or None
 
 
-def _row_decimal(
-    row: Mapping[str, str | None], field_name: str, *, positive: bool
-) -> Decimal:
+def _row_decimal(row: Mapping[str, str | None], field_name: str, *, positive: bool) -> Decimal:
     value = Decimal(decimal_value(_row_text(row, field_name), field_name))
     if positive:
         require_positive(value, field_name)
@@ -308,9 +306,7 @@ def _required_text(payload: Mapping[str, Any], field_name: str) -> str:
     return value
 
 
-def _required_decimal(
-    payload: Mapping[str, Any], field_name: str, *, positive: bool
-) -> Decimal:
+def _required_decimal(payload: Mapping[str, Any], field_name: str, *, positive: bool) -> Decimal:
     value = Decimal(decimal_value(payload[field_name], field_name))
     if positive:
         require_positive(value, field_name)

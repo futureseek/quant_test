@@ -73,3 +73,13 @@
 - 确认近期开发队列从 `ENG-001` 质量门禁开始，随后依次完成 `DATA-001`～`DATA-008` 的永续数据最小闭环，再进入 `TRADE-001`～`TRADE-008` 的永续交易闭环。
 
 下一步：执行 `ENG-001`，修复并固化 pytest、Ruff、mypy 和格式检查质量门禁；验收通过后启动 `DATA-001`，按主开发任务表逐项推进。
+
+20260818
+
+- 完成 `ENG-001` 工程质量门禁：新增 PEP 561 `src/quant/py.typed`，构建后的 wheel 已确认包含类型标记，隔离安装后 mypy 能识别 `quant` 的公开函数签名。
+- 修复 Binance 数据解析和绩效 Polars Schema 的既有类型问题；strict mypy 按 Python 3.11 基线检查 35 个源码文件并全部通过，没有降低 strict 或整体忽略项目模块。
+- 新增 `scripts/check_quality.py` 统一入口，按顺序执行 pytest、Ruff lint、Ruff format、strict mypy 和 `git diff --check HEAD`，任一检查失败即停止；新增两项自动化测试验证门禁覆盖范围和 fail-fast 行为。
+- 将 pytest 缓存迁移到 Git 忽略且可写的 `.cache/pytest`，消除原 `.pytest_cache` 权限警告；首次启用 Ruff 格式门禁并统一现有 Python 文件格式。
+- 完整门禁验收通过：54 项测试全部通过，Ruff lint 通过，64 个 Python 文件符合 Ruff 格式，strict mypy 的 35 个源码文件无错误，Git 差异格式检查通过。
+
+下一步：执行 `DATA-001`，建立 Binance USDⓈ-M 永续数据目录和五类标准 Schema，并保持现有现货目录与回归链路不迁移、不覆盖。

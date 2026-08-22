@@ -83,3 +83,14 @@
 - 完整门禁验收通过：54 项测试全部通过，Ruff lint 通过，64 个 Python 文件符合 Ruff 格式，strict mypy 的 35 个源码文件无错误，Git 差异格式检查通过。
 
 下一步：执行 `DATA-001`，建立 Binance USDⓈ-M 永续数据目录和五类标准 Schema，并保持现有现货目录与回归链路不迁移、不覆盖。
+
+20260822
+
+- 完成 `DATA-001` 永续数据目录与标准契约：建立 `data/raw/binance/usdm/`、`data/processed/binance/usdm/` 和 `data/metadata/` 三层共 17 个受控目录，现有 `data/raw/BTCUSDT/...` 继续作为 legacy 现货数据保留。
+- 新增成交价 K 线、标记价格 K 线、资金费率、合约规则快照和 Open Interest 五类 v1 Schema；统一 `binance`、`perpetual`、大写标的、UTC、唯一键和 Parquet `Decimal(38,18)` 口径。
+- 新增严格标准事实校验，拒绝字段或类型不匹配、空值、重复唯一键、naive datetime、现货市场类型、非法标的/周期、错误 Decimal 精度和非法数值范围；标记价格 K 线不伪造 volume。
+- 新增 `UsdmDataPaths`，原始文件发现严格限制在对应 `binance/usdm` 类型目录，不扫描 legacy 现货路径；Schema、质量报告、Dataset Manifest 和 Universe Manifest 均明确从版本 1 开始。
+- 新增 26 项 DATA-001 自动化测试，覆盖五类合法/非法夹具、五类 Decimal Parquet 精确往返、UTC、唯一键、精度、K 线周期边界、目录初始化和 legacy 隔离；完整门禁共 80 项测试通过，Ruff、格式检查、strict mypy 和 Git 差异检查全部通过。
+- 新增 `research/data-contracts.md`，记录实现入口、字段语义、目录隔离、版本和下游使用方式。
+
+下一步：执行 `DATA-002`，实现 Binance USDⓈ-M 成交价 1m K 线、标记价格 1m K 线、资金费率和合约规则的原始来源适配与 CHECKSUM/SHA-256 留存。

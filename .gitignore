@@ -14,9 +14,12 @@ __pycache__/
 !.env.example
 
 # Local market data and generated output
-data/raw/*
-data/processed/*
-data/metadata/*
+data/raw/**
+data/processed/**
+data/metadata/**
+!data/raw/**/
+!data/processed/**/
+!data/metadata/**/
 !data/**/.gitkeep
 reports/*
 !reports/.gitkeep

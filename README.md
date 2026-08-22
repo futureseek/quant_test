@@ -51,6 +51,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 | [主开发任务表](research/development-tasks.md) | 任务顺序、依赖、开发内容、验收方法和完成后的效果 |
 | [总体路线](research/project-roadmap.md) | 项目定位、三模块边界、总体阶段和准入条件 |
 | [数据与运行时特征规划](research/data-platform-roadmap.md) | 数据契约、质量、版本、白名单、每日更新和实时行情 |
+| [USDⓈ-M 标准数据契约](research/data-contracts.md) | DATA-001 已实现的五类 Schema、目录、版本和校验方式 |
 | [策略与交易平台规划](research/strategy-trading-platform-roadmap.md) | 策略、订单、账本、风控、执行、恢复和实盘准备 |
 | [绩效与研究平台规划](research/performance-research-platform-roadmap.md) | 指标产物、实验、比较、归因、报告和复盘 |
 | [Streamlit 投研控制台规划](research/visualization-platform-roadmap.md) | 展示页面、任务模型、控制流程和模拟盘监控 |
@@ -77,9 +78,10 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 ## 当前开发顺序
 
 1. `ENG-001` 质量门禁已完成；
-2. 当前执行 `DATA-001`：永续标准数据契约、目录、Decimal、UTC 和现货/永续隔离；
-3. 完成 `DATA-001`～`DATA-008` 的数据最小闭环后，进入永续交易闭环；
-4. 再推进 Streamlit 控制、账户级绩效、正式策略研究和实时模拟盘。
+2. `DATA-001` 永续标准数据契约和目录隔离已完成；
+3. 当前执行 `DATA-002`：Binance USDⓈ-M 原始来源适配；
+4. 完成 `DATA-002`～`DATA-008` 的数据最小闭环后，进入永续交易闭环；
+5. 再推进 Streamlit 控制、账户级绩效、正式策略研究和实时模拟盘。
 
 每个阶段以验收条件为准，不因代码完成或日期到达自动升级。
 

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from quant.data.contracts import QUALITY_REPORT_VERSION
+
 REQUIRED_OHLCV_COLUMNS = {
     "open_time",
     "open",
@@ -23,6 +25,7 @@ class DataQualityReport:
     null_values: int
     invalid_price_rows: int
     is_valid: bool
+    schema_version: int = QUALITY_REPORT_VERSION
 
 
 def validate_ohlcv(frame: pl.DataFrame) -> DataQualityReport:

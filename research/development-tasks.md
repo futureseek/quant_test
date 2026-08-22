@@ -47,7 +47,7 @@
 - 当前已有 Binance 现货月度/日度 K 线下载、基础质量检查和 Parquet；
 - 当前回测是单标的、单周期、long-only、cash-only；
 - 已有订单、成交、交易记录、交易级绩效 Parquet 和只读 Streamlit 页面；
-- 现有测试为 54 个，pytest、Ruff lint、Ruff format 和 strict mypy 统一门禁全部通过；
+- 现有测试为 80 个，pytest、Ruff lint、Ruff format 和 strict mypy 统一门禁全部通过；
 - `quant` 已作为 PEP 561 typed package 发布，wheel 包含 `py.typed`；
 - 正式目标是 Binance USDⓈ-M、1m 主事实、5m 首个策略周期、long/short、逐仓和风险预算仓位；
 - `.env.example` 当前未纳入版本控制，后续涉及外部账户前再按凭证边界单独处理。
@@ -121,7 +121,7 @@
 
 ### DATA-001：建立永续数据目录与标准契约
 
-**状态：** `TODO`
+**状态：** `DONE`
 **依赖：** `ENG-001`
 
 开发内容：
@@ -1385,16 +1385,15 @@
 
 ## 14. 近期执行队列
 
-`ENG-001` 已完成。当前从以下任务顺序继续，每完成一项再移动到下一项：
+`ENG-001` 和 `DATA-001` 已完成。当前从以下任务顺序继续，每完成一项再移动到下一项：
 
-1. `DATA-001`：永续目录与五类标准契约；
-2. `DATA-002`：USDⓈ-M 原始来源适配；
-3. `DATA-003`：Decimal 标准化；
-4. `DATA-004`：质量规则和发布阻断；
-5. `DATA-005`：Dataset Manifest 与原子发布；
-6. `DATA-006`：BTCUSDT 2026-07 单月真实闭环；
-7. `DATA-007`：1m 聚合和原生 5m 对照；
-8. `DATA-008`：按 dataset_id 接入回测与预热；
-9. `TRADE-001`：开始永续交易领域契约升级。
+1. `DATA-002`：USDⓈ-M 原始来源适配；
+2. `DATA-003`：Decimal 标准化；
+3. `DATA-004`：质量规则和发布阻断；
+4. `DATA-005`：Dataset Manifest 与原子发布；
+5. `DATA-006`：BTCUSDT 2026-07 单月真实闭环；
+6. `DATA-007`：1m 聚合和原生 5m 对照；
+7. `DATA-008`：按 dataset_id 接入回测与预热；
+8. `TRADE-001`：开始永续交易领域契约升级。
 
 执行中发现上游契约无法满足真实数据或交易规则时，先更新相应正式规划和本任务表，再修改公开接口或调整任务顺序。

@@ -17,6 +17,7 @@ def test_validate_ohlcv_reports_valid_data() -> None:
     report = validate_ohlcv(frame)
     assert report.is_valid
     assert report.row_count == 2
+    assert report.schema_version == 1
 
 
 def test_validate_ohlcv_detects_duplicate_timestamp() -> None:

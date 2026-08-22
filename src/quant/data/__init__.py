@@ -12,6 +12,7 @@ from quant.data.contracts import (
 )
 from quant.data.paths import UsdmDataPaths
 from quant.data.quality import DataQualityReport, validate_ohlcv
+from quant.data.usdm_sources import UsdmRawDownloadResult, download_usdm_raw_month
 
 __all__ = [
     "CONTRACT_VERSIONS",
@@ -21,9 +22,11 @@ __all__ = [
     "StandardDataContract",
     "StandardDataType",
     "UsdmDataPaths",
+    "UsdmRawDownloadResult",
     "dataframe_from_rows",
     "download_day",
     "download_month",
+    "download_usdm_raw_month",
     "validate_ohlcv",
     "validate_standard_frame",
 ]

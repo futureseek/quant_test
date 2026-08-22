@@ -93,4 +93,11 @@
 - 新增 26 项 DATA-001 自动化测试，覆盖五类合法/非法夹具、五类 Decimal Parquet 精确往返、UTC、唯一键、精度、K 线周期边界、目录初始化和 legacy 隔离；完整门禁共 80 项测试通过，Ruff、格式检查、strict mypy 和 Git 差异检查全部通过。
 - 新增 `research/data-contracts.md`，记录实现入口、字段语义、目录隔离、版本和下游使用方式。
 
-下一步：执行 `DATA-002`，实现 Binance USDⓈ-M 成交价 1m K 线、标记价格 1m K 线、资金费率和合约规则的原始来源适配与 CHECKSUM/SHA-256 留存。
+- 完成 `DATA-002` USDⓈ-M 原始来源适配：新增成交价 1m K 线、标记价格 1m K 线、资金费率三类 Binance Public Data 月度归档，以及 `exchangeInfo` REST 快照来源。
+- 新增通用原始制品发布层，记录来源 URL、下载/观察时间、HTTP 响应摘要、请求与重试次数、SHA-256 和结构检查结果；CHECKSUM、ZIP/CSV 和 JSON 验证全部通过后才从 staging 原子发布。
+- 已有原始分区会重新核验来源、内容哈希、官方 CHECKSUM 和结构后幂等复用；缺文件、哈希冲突或来源变化均明确失败且不覆盖。真实数据和 metadata 继续由 Git 忽略，仓库不提交任何下载内容。
+- 新增受控 `scripts/download_binance_usdm_raw.py`，默认执行 BTCUSDT、1m、2026-07；新增 14 项自动化测试，覆盖官方 URL、HTTP 重试、错误 CHECKSUM、空/多 CSV、错误字段、REST 结构、失败隔离和四来源幂等闭环，完整门禁共 94 项测试。
+- 完成 BTCUSDT 2026-07 真实验收：成交价和标记价格各 44,640 行，资金费率 93 行，三个归档 SHA-256 均匹配官方 CHECKSUM；保存 2026-08-22 `exchangeInfo` 原始快照，第二次运行四项全部复用且无 staging 残留。
+- 新增 `research/raw-data-sources.md`，记录来源、运行方式、失败语义、真实行数和内容哈希。
+
+下一步：执行 `DATA-003`，将四类原始字符串精确转换为 `DATA-001` 的 UTC、Decimal(38,18) 标准 Parquet，并保持 raw 层不可变。

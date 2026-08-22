@@ -78,7 +78,7 @@ frame = dataframe_from_rows(rows, contract)
 
 ## 6. 当前边界
 
-本基线只定义标准契约和目录。真实 Binance 下载、跨来源质量检查、内容哈希 `dataset_id`、原子发布、周期聚合与 HistoricalFeed 接入分别由 `DATA-002`～`DATA-008` 完成。
+本基线定义标准契约和目录；[`raw-data-sources.md`](raw-data-sources.md) 已实现 `DATA-002` 的真实 Binance 原始来源适配。原始字符串标准化、跨来源质量检查、内容哈希 `dataset_id`、周期聚合与 HistoricalFeed 接入由 `DATA-003`～`DATA-008` 完成。
 
 完整检测：
 

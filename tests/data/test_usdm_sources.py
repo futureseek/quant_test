@@ -15,11 +15,13 @@ from quant.data.usdm_sources import (
     FUNDING_RATE_COLUMNS,
     KLINE_COLUMNS,
     build_funding_rate_archive_url,
+    build_funding_rate_history_url,
     build_mark_price_kline_archive_url,
     build_trade_kline_archive_url,
     download_usdm_raw_month,
     inspect_csv_archive,
     validate_exchange_info,
+    validate_funding_rate_history,
 )
 
 
@@ -71,6 +73,40 @@ def test_archive_inspection_accepts_official_kline_shape() -> None:
     assert result["columns"] == list(KLINE_COLUMNS)
 
 
+def test_funding_rate_history_url_and_payload_match_official_contract() -> None:
+    url = build_funding_rate_history_url("btcusdt", "2026-07")
+    assert url == (
+        "https://fapi.binance.com/fapi/v1/fundingRate?"
+        "symbol=BTCUSDT&startTime=1782864000000&endTime=1785542399999&limit=1000"
+    )
+    payload = [
+        {
+            "symbol": "BTCUSDT",
+            "fundingRate": "-0.000012345678901234",
+            "fundingTime": 1782864000000,
+            "markPrice": "60000.123456789012345678",
+            "rateType": "Regular",
+        }
+    ]
+    assert validate_funding_rate_history(payload, "BTCUSDT", "2026-07")["row_count"] == 1
+
+
+def test_funding_rate_history_rejects_missing_mark_price_and_wrong_month() -> None:
+    missing = [{"symbol": "BTCUSDT", "fundingRate": "0.1", "fundingTime": 1782864000000}]
+    with pytest.raises(ValueError, match="markPrice"):
+        validate_funding_rate_history(missing, "BTCUSDT", "2026-07")
+    outside = [
+        {
+            "symbol": "BTCUSDT",
+            "fundingRate": "0.1",
+            "fundingTime": 1785542400000,
+            "markPrice": "1",
+        }
+    ]
+    with pytest.raises(ValueError, match="月份之外"):
+        validate_funding_rate_history(outside, "BTCUSDT", "2026-07")
+
+
 @pytest.mark.parametrize("contents", [b"not-zip", zip_csv("wrong.csv", ("a",), ("1",))])
 def test_archive_inspection_rejects_invalid_zip_or_filename(contents: bytes) -> None:
     with pytest.raises(ValueError):
@@ -115,6 +151,7 @@ def test_controlled_month_download_publishes_four_sources_and_reuses_them(
     trade_url = build_trade_kline_archive_url("BTCUSDT", "1m", month)
     mark_url = build_mark_price_kline_archive_url("BTCUSDT", "1m", month)
     funding_url = build_funding_rate_archive_url("BTCUSDT", month)
+    funding_history_url = build_funding_rate_history_url("BTCUSDT", month)
     kline_filename = "BTCUSDT-1m-2026-07"
     funding_filename = "BTCUSDT-fundingRate-2026-07"
     kline_row = tuple(str(index) for index in range(12))
@@ -122,6 +159,17 @@ def test_controlled_month_download_publishes_four_sources_and_reuses_them(
     mark = zip_csv(f"{kline_filename}.csv", KLINE_COLUMNS, kline_row)
     funding = zip_csv(f"{funding_filename}.csv", FUNDING_RATE_COLUMNS, ("1", "8", "0.0001"))
     exchange_info = json.dumps(exchange_info_payload()).encode()
+    funding_history = json.dumps(
+        [
+            {
+                "symbol": "BTCUSDT",
+                "fundingRate": "0.0001",
+                "fundingTime": 1782864000000,
+                "markPrice": "60000.1",
+                "rateType": "Regular",
+            }
+        ]
+    ).encode()
     responses = {
         trade_url: trade,
         f"{trade_url}.CHECKSUM": checksum(trade, f"{kline_filename}.zip"),
@@ -129,6 +177,7 @@ def test_controlled_month_download_publishes_four_sources_and_reuses_them(
         f"{mark_url}.CHECKSUM": checksum(mark, f"{kline_filename}.zip"),
         funding_url: funding,
         f"{funding_url}.CHECKSUM": checksum(funding, f"{funding_filename}.zip"),
+        funding_history_url: funding_history,
         EXCHANGE_INFO_URL: exchange_info,
     }
     fetcher = RoutingFetcher(responses)
@@ -142,7 +191,7 @@ def test_controlled_month_download_publishes_four_sources_and_reuses_them(
         data_root=tmp_path / "data", fetcher=second_fetcher, downloaded_at=downloaded_at
     )
 
-    assert len(fetcher.calls) == 7
+    assert len(fetcher.calls) == 8
     assert all(not artifact.reused for artifact in result_artifacts(first))
     assert all(artifact.reused for artifact in result_artifacts(second))
     assert second_fetcher.calls == []
@@ -161,6 +210,7 @@ def result_artifacts(result):
         result.trade_klines,
         result.mark_price_klines,
         result.funding_rates,
+        result.funding_rate_history,
         result.exchange_info,
     )
 

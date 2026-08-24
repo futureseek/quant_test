@@ -37,6 +37,7 @@ def main() -> int:
         ("trade_klines", result.trade_klines),
         ("mark_price_klines", result.mark_price_klines),
         ("funding_rates", result.funding_rates),
+        ("funding_rate_history", result.funding_rate_history),
         ("exchange_info", result.exchange_info),
     ):
         state = "reused" if artifact.reused else "downloaded"

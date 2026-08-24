@@ -8,9 +8,10 @@ import re
 import zipfile
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from quant.data.binance import validate_month
 from quant.data.contracts import StandardDataType
@@ -25,6 +26,7 @@ from quant.data.raw_artifacts import (
 
 PUBLIC_ARCHIVE_BASE_URL = "https://data.binance.vision/data/futures/um/monthly"
 EXCHANGE_INFO_URL = "https://fapi.binance.com/fapi/v1/exchangeInfo"
+FUNDING_RATE_HISTORY_URL = "https://fapi.binance.com/fapi/v1/fundingRate"
 
 KLINE_COLUMNS = (
     "open_time",
@@ -46,11 +48,12 @@ _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]+")
 
 @dataclass(frozen=True, slots=True)
 class UsdmRawDownloadResult:
-    """The four raw inputs required before DATA-003 normalization."""
+    """The raw inputs required before DATA-003 normalization."""
 
     trade_klines: RawArtifactResult
     mark_price_klines: RawArtifactResult
     funding_rates: RawArtifactResult
+    funding_rate_history: RawArtifactResult
     exchange_info: RawArtifactResult
 
 
@@ -70,6 +73,22 @@ def build_funding_rate_archive_url(symbol: str, month: str) -> str:
     normalized = _validate_source_parameters(symbol, "1m", month)
     filename = f"{normalized}-fundingRate-{month}.zip"
     return f"{PUBLIC_ARCHIVE_BASE_URL}/fundingRate/{normalized}/{filename}"
+
+
+def build_funding_rate_history_url(symbol: str, month: str) -> str:
+    """Build the bounded public REST query that supplies exact funding mark prices."""
+    normalized = _validate_source_parameters(symbol, "1m", month)
+    start = _month_start(month)
+    end = _month_cutoff(month)
+    query = urlencode(
+        {
+            "symbol": normalized,
+            "startTime": _epoch_milliseconds(start),
+            "endTime": _epoch_milliseconds(end),
+            "limit": 1000,
+        }
+    )
+    return f"{FUNDING_RATE_HISTORY_URL}?{query}"
 
 
 def inspect_csv_archive(
@@ -141,6 +160,41 @@ def validate_exchange_info(payload: Any, symbol: str) -> dict[str, object]:
         "contract_type": instrument["contractType"],
         "server_time": payload.get("serverTime"),
         "symbol_count": len(payload["symbols"]),
+    }
+
+
+def validate_funding_rate_history(payload: Any, symbol: str, month: str) -> dict[str, object]:
+    """Validate one complete monthly funding history REST response."""
+    normalized = _validate_source_parameters(symbol, "1m", month)
+    if not isinstance(payload, list) or not payload:
+        raise ValueError("fundingRate REST 响应必须是非空数组")
+    start_ms = _epoch_milliseconds(_month_start(month))
+    end_ms = _epoch_milliseconds(_month_cutoff(month))
+    times: list[int] = []
+    for index, item in enumerate(payload):
+        if not isinstance(item, dict):
+            raise ValueError(f"fundingRate REST 第 {index + 1} 项必须是对象")
+        required = {"symbol", "fundingRate", "fundingTime", "markPrice"}
+        missing = required.difference(item)
+        if missing:
+            raise ValueError(f"fundingRate REST 第 {index + 1} 项缺少字段：{sorted(missing)}")
+        if item["symbol"] != normalized:
+            raise ValueError(f"fundingRate REST 包含非目标标的：{item['symbol']}")
+        if not isinstance(item["fundingRate"], str) or not isinstance(item["markPrice"], str):
+            raise ValueError("fundingRate/markPrice 必须保留为原始字符串")
+        if not isinstance(item["fundingTime"], int):
+            raise ValueError("fundingTime 必须是整数时间戳")
+        if not start_ms <= item["fundingTime"] <= end_ms:
+            raise ValueError("fundingRate REST 包含请求月份之外的事件")
+        times.append(item["fundingTime"])
+    if times != sorted(times) or len(times) != len(set(times)):
+        raise ValueError("fundingRate REST 事件必须按时间升序且无重复")
+    return {
+        "requested_symbol": normalized,
+        "month": month,
+        "row_count": len(payload),
+        "min_funding_time": min(times),
+        "max_funding_time": max(times),
     }
 
 
@@ -234,6 +288,23 @@ def download_usdm_raw_month(
         downloaded_at=observed_at,
     )
 
+    funding_history_url = build_funding_rate_history_url(normalized, month)
+    funding_history = publish_json_snapshot(
+        destination=paths.raw_directory(StandardDataType.FUNDING_RATES)
+        / normalized
+        / year
+        / month_number
+        / "rest",
+        filename="fundingRateHistory.json",
+        source_url=funding_history_url,
+        observation_cutoff=cutoff,
+        validate_payload=lambda payload: validate_funding_rate_history(payload, normalized, month),
+        fetcher=fetcher,
+        timeout_seconds=timeout_seconds,
+        max_attempts=max_attempts,
+        downloaded_at=observed_at,
+    )
+
     observation_date = observed_at.strftime("%Y/%m/%d")
     exchange_info = publish_json_snapshot(
         destination=paths.raw_directory(StandardDataType.INSTRUMENTS) / observation_date,
@@ -246,7 +317,7 @@ def download_usdm_raw_month(
         max_attempts=max_attempts,
         downloaded_at=observed_at,
     )
-    return UsdmRawDownloadResult(trade, mark, funding, exchange_info)
+    return UsdmRawDownloadResult(trade, mark, funding, funding_history, exchange_info)
 
 
 def _validate_source_parameters(symbol: str, interval: str, month: str) -> str:
@@ -271,3 +342,14 @@ def _month_cutoff(month: str) -> datetime:
         999999,
         tzinfo=UTC,
     )
+
+
+def _month_start(month: str) -> datetime:
+    year, month_number = map(int, month.split("-"))
+    return datetime(year, month_number, 1, tzinfo=UTC)
+
+
+def _epoch_milliseconds(timestamp: datetime) -> int:
+    epoch = datetime(1970, 1, 1, tzinfo=UTC)
+    delta = timestamp - epoch
+    return delta // timedelta(milliseconds=1)

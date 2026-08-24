@@ -174,7 +174,7 @@
 
 ### DATA-003：实现标准化和 Decimal Parquet
 
-**状态：** `TODO`
+**状态：** `DONE`
 **依赖：** `DATA-002`
 
 开发内容：

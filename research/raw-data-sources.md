@@ -2,7 +2,7 @@
 
 **状态：** 已实现基线 v1.0
 
-**更新时间：** 2026-08-22
+**更新时间：** 2026-08-24
 
 **对应任务：** `DATA-002`
 
@@ -26,9 +26,12 @@
 | 成交价 1m K 线 | Binance Public Data `futures/um/monthly/klines` | ZIP + CHECKSUM |
 | 标记价格 1m K 线 | Binance Public Data `futures/um/monthly/markPriceKlines` | ZIP + CHECKSUM |
 | 资金费率 | Binance Public Data `futures/um/monthly/fundingRate` | ZIP + CHECKSUM |
+| 资金费率结算标记价格 | `GET /fapi/v1/fundingRate` | 原始 JSON 快照 |
 | 合约规则 | `https://fapi.binance.com/fapi/v1/exchangeInfo` | 原始 JSON 快照 |
 
-Open Interest 已有标准契约，但不属于 `DATA-002` 的首个历史来源闭环。
+月度资金费率归档用于保留和核对事件费率；官方 REST 响应补充 Schema 必需的精确
+`markPrice`。标准化要求两者的事件时间和费率逐条一致。Open Interest 已有标准契约，
+但不属于 `DATA-002` 的首个历史来源闭环。
 
 ## 3. 本地运行
 
@@ -73,9 +76,10 @@ Open Interest 已有标准契约，但不属于 `DATA-002` 的首个历史来源
 | 成交价 1m K 线 | 44,640 | `f18440bb58f0c7e1ff63cbb906132002877c4914540c8aebab920da6937cff73` |
 | 标记价格 1m K 线 | 44,640 | `5bb16a0707eef96d648480ab45943f25b27425154b2ccb881c200cfd51e594ed` |
 | 资金费率 | 93 | `e36fcc66f493d7d9ec348c852fc22e9f318c79cf7adae17398a3994ae0adc41e` |
-| 2026-08-22 exchangeInfo 快照 | 全量响应 | `ee58f1b2ed57327ce54d3db5bca71bffc922024a2a893cb37434d17e74685369` |
+| 资金费率 REST 历史 | 93 | `57b47d8d30d8b2967e167d75f300b8041ac6ce60e7982cf6d95f5372fee8b250` |
+| 2026-08-24 exchangeInfo 快照 | 全量响应 | `c0b4b2b503d55128927f972301b1cda03c436d646138829dca5a9e5fbeb4f792` |
 
-三个归档均通过官方 CHECKSUM。相同命令第二次执行四项均为 `reused`，没有遗留 staging 目录。
+三个归档均通过官方 CHECKSUM；资金费率归档与 REST 的 93 个事件逐条一致。相同命令重跑五项均为 `reused`，没有遗留 staging 目录。
 
 ## 6. 检测
 

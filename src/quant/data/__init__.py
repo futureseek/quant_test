@@ -12,12 +12,23 @@ from quant.data.contracts import (
 )
 from quant.data.paths import UsdmDataPaths
 from quant.data.quality import DataQualityReport, validate_ohlcv
+from quant.data.standardization import (
+    PartitionSummary,
+    StandardizationResult,
+    normalize_funding_rate_history,
+    normalize_instrument_snapshot,
+    normalize_kline_archive,
+    normalize_open_interest_history,
+    standardize_usdm_month,
+)
 from quant.data.usdm_sources import UsdmRawDownloadResult, download_usdm_raw_month
 
 __all__ = [
     "CONTRACT_VERSIONS",
     "METADATA_CONTRACTS",
+    "PartitionSummary",
     "STANDARD_CONTRACTS",
+    "StandardizationResult",
     "DataQualityReport",
     "StandardDataContract",
     "StandardDataType",
@@ -27,6 +38,11 @@ __all__ = [
     "download_day",
     "download_month",
     "download_usdm_raw_month",
+    "normalize_funding_rate_history",
+    "normalize_instrument_snapshot",
+    "normalize_kline_archive",
+    "normalize_open_interest_history",
+    "standardize_usdm_month",
     "validate_ohlcv",
     "validate_standard_frame",
 ]

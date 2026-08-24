@@ -101,3 +101,15 @@
 - 新增 `research/raw-data-sources.md`，记录来源、运行方式、失败语义、真实行数和内容哈希。
 
 下一步：执行 `DATA-003`，将四类原始字符串精确转换为 `DATA-001` 的 UTC、Decimal(38,18) 标准 Parquet，并保持 raw 层不可变。
+
+20260824
+
+- 完成 `DATA-003` USDⓈ-M 标准化与 Decimal Parquet：新增五类标准事实转换，原始市场数值从字符串直接进入 `Decimal(38,18)`，毫秒/微秒时间戳统一为 `Datetime(us, UTC)`，K 线统一为左闭右开边界，全程不经过 Float64。
+- 补齐官方 `GET /fapi/v1/fundingRate` 原始来源，使用精确 `markPrice` 满足资金费率 Schema，并与月度 fundingRate 归档按事件时间和费率逐条交叉核对；Open Interest 完成标准化能力和夹具测试，但不补造 2026-07 历史数据。
+- 标准事实按数据类型、标的和 UTC 日期写入 `data/processed/binance/usdm/`；每个分区包含严格 Schema 的 `data.parquet` 和记录 raw 相对路径、SHA-256、下载时间、行数及时间范围的 `normalization.json`。
+- 标准分区通过同目录 staging 完整发布；相同输入重跑逐内容校验后复用，缺文件或内容冲突明确失败，不覆盖已有 processed 分区，也不写回 raw 层。
+- 新增受控 `scripts/standardize_binance_usdm.py` 和 9 项自动化测试，覆盖五类 Schema、Decimal 精确往返、毫秒/微秒、负费率、低价、高精度数量、跨来源冲突、UTC 日分区、raw 不变、幂等复用和已有内容保护；完整测试增至 103 项。
+- 完成 BTCUSDT 2026-07 真实验收：成交价和标记价格各 44,640 行、资金费率 93 行、合约规则 1 行，共 94 个日分区；资金费率 REST 原始响应 SHA-256 为 `57b47d8d30d8b2967e167d75f300b8041ac6ce60e7982cf6d95f5372fee8b250`，五项 raw 重跑全部复用。
+- 新增 `research/standard-data-normalization.md`，并同步更新数据契约、原始来源、主开发任务表与 README。
+
+下一步：执行 `DATA-004`，扩展重复、乱序、断档、完整周期、OHLC、跨来源覆盖和资金费率/规则有效性的结构化质量检查，并区分阻断错误与警告。

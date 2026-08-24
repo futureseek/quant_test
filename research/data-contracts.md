@@ -78,7 +78,7 @@ frame = dataframe_from_rows(rows, contract)
 
 ## 6. 当前边界
 
-本基线定义标准契约和目录；[`raw-data-sources.md`](raw-data-sources.md) 已实现 `DATA-002` 的真实 Binance 原始来源适配，[`standard-data-normalization.md`](standard-data-normalization.md) 已实现 `DATA-003` 的原始字符串标准化与 Decimal Parquet。跨来源质量报告、内容哈希 `dataset_id`、周期聚合与 HistoricalFeed 接入由 `DATA-004`～`DATA-008` 完成。
+本基线定义标准契约和目录；[`raw-data-sources.md`](raw-data-sources.md) 已实现 `DATA-002` 的真实 Binance 原始来源适配，[`standard-data-normalization.md`](standard-data-normalization.md) 已实现 `DATA-003` 的原始字符串标准化与 Decimal Parquet，[`data-quality-validation.md`](data-quality-validation.md) 已实现 `DATA-004` 的阻断质量报告。内容哈希 `dataset_id`、周期聚合与 HistoricalFeed 接入由 `DATA-005`～`DATA-008` 完成。
 
 完整检测：
 

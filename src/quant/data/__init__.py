@@ -21,18 +21,29 @@ from quant.data.standardization import (
     normalize_open_interest_history,
     standardize_usdm_month,
 )
+from quant.data.usdm_quality import (
+    QualityIssue,
+    QualityReportResult,
+    QualityRuleResult,
+    UsdmQualityReport,
+    validate_usdm_month,
+)
 from quant.data.usdm_sources import UsdmRawDownloadResult, download_usdm_raw_month
 
 __all__ = [
     "CONTRACT_VERSIONS",
     "METADATA_CONTRACTS",
     "PartitionSummary",
+    "QualityIssue",
+    "QualityReportResult",
+    "QualityRuleResult",
     "STANDARD_CONTRACTS",
     "StandardizationResult",
     "DataQualityReport",
     "StandardDataContract",
     "StandardDataType",
     "UsdmDataPaths",
+    "UsdmQualityReport",
     "UsdmRawDownloadResult",
     "dataframe_from_rows",
     "download_day",
@@ -45,4 +56,5 @@ __all__ = [
     "standardize_usdm_month",
     "validate_ohlcv",
     "validate_standard_frame",
+    "validate_usdm_month",
 ]

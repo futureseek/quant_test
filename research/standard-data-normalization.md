@@ -50,8 +50,9 @@ data/processed/binance/usdm/instruments/BTCUSDT/YYYY/MM/DD/data.parquet
 - 行数、事件时间字段及最小/最大时间；
 - 原始相对路径、SHA-256 和 UTC 下载时间。
 
-该文件是分区来源摘要，不是 Dataset Manifest，也不产生 `dataset_id`。内容哈希身份和
-verified 原子发布仍由 `DATA-004`、`DATA-005` 完成。
+该文件是分区来源摘要，不是 Dataset Manifest，也不产生 `dataset_id`。标准分区由
+[`data-quality-validation.md`](data-quality-validation.md) 执行 DATA-004 质量判定；内容哈希
+Dataset Manifest 和 verified 原子发布仍由 `DATA-005` 完成。
 
 ## 4. 写入语义
 

@@ -113,3 +113,15 @@
 - 新增 `research/standard-data-normalization.md`，并同步更新数据契约、原始来源、主开发任务表与 README。
 
 下一步：执行 `DATA-004`，扩展重复、乱序、断档、完整周期、OHLC、跨来源覆盖和资金费率/规则有效性的结构化质量检查，并区分阻断错误与警告。
+
+20260824
+
+- 按确认后的精简范围完成 `DATA-004` 标准数据质量校验：保留 Schema/空值、唯一键/顺序、整月 1m 连续性、OHLC/负数量、成交价/标记价格覆盖、资金费率覆盖和合约规则可用性七组核心阻断规则。
+- 资金费率总行数同时与 DATA-002 raw 月度 metadata、DATA-003 各分区 `normalization.json` 核对；删除单行或整个来源分区不会因剩余数据仍有序而被静默接受。
+- 新增结构化 v1 质量报告，记录总体 `PASSED/FAILED`、各类型行数/覆盖范围、规则级结果、问题分区和时间样本；报告按内容 SHA-256 使用不可变文件名，相同输入幂等复用，不同结果不覆盖旧报告。
+- 明确 blocking 与 warning：任一 blocking 问题阻止后续 verified 发布；当前规则快照晚于历史研究月份会作为后验近似 warning 保留，但不改变总体通过状态。
+- 新增 `scripts/validate_binance_usdm.py` 受控 CLI 和 6 组自动化测试，覆盖合法幂等报告、删除 Bar、重复/乱序、非法 OHLC/负数量、删除资金费率、空值与无效合约规则；完整测试增至 109 项。
+- 统计型价格/成交量异常、资金费率 cap/floor/动态间隔、多标的汇总、可配置 quality policy、UI 和自动修复按确认范围暂缓。
+- 新增 `research/data-quality-validation.md`，同步更新 DATA-001/003 文档、主任务表和 README。
+
+下一步：执行 `DATA-005`，基于通过的质量报告实现内容哈希 `dataset_id`、Dataset Manifest 校验和原子 verified 发布。

@@ -10,6 +10,16 @@ from quant.data.contracts import (
     dataframe_from_rows,
     validate_standard_frame,
 )
+from quant.data.dataset_manifest import (
+    DatasetManifest,
+    DatasetPartition,
+    DatasetPublicationResult,
+    DatasetQualityReference,
+    DatasetVerificationResult,
+    publish_usdm_dataset,
+    resolve_dataset_alias,
+    verify_dataset,
+)
 from quant.data.paths import UsdmDataPaths
 from quant.data.quality import DataQualityReport, validate_ohlcv
 from quant.data.standardization import (
@@ -40,6 +50,11 @@ __all__ = [
     "STANDARD_CONTRACTS",
     "StandardizationResult",
     "DataQualityReport",
+    "DatasetManifest",
+    "DatasetPartition",
+    "DatasetPublicationResult",
+    "DatasetQualityReference",
+    "DatasetVerificationResult",
     "StandardDataContract",
     "StandardDataType",
     "UsdmDataPaths",
@@ -53,8 +68,11 @@ __all__ = [
     "normalize_instrument_snapshot",
     "normalize_kline_archive",
     "normalize_open_interest_history",
+    "publish_usdm_dataset",
+    "resolve_dataset_alias",
     "standardize_usdm_month",
     "validate_ohlcv",
     "validate_standard_frame",
     "validate_usdm_month",
+    "verify_dataset",
 ]

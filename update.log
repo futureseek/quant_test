@@ -125,3 +125,15 @@
 - 新增 `research/data-quality-validation.md`，同步更新 DATA-001/003 文档、主任务表和 README。
 
 下一步：执行 `DATA-005`，基于通过的质量报告实现内容哈希 `dataset_id`、Dataset Manifest 校验和原子 verified 发布。
+
+20260827
+
+- 完成 `DATA-005` 内容寻址 Dataset Manifest：`dataset_id` 由规范化市场身份、`universe_id`、覆盖范围、分区 Parquet/来源摘要哈希、行数/时间范围及 DATA-004 报告哈希和状态共同确定；alias、创建时间、观察/下载时间和绝对路径不参与身份。
+- 新增发布前强制重跑 DATA-004 的门槛，只有当前标准分区得到 `PASSED` 且 blocking 为 0 的确定性报告才允许继续；旧通过报告不能为已变化的数据背书。
+- 新增 staging 写入、Manifest 重读、目录原子提升、发布后全量独立复核和最后写 alias 的流程；中断时清理 staging，不暴露半成品 verified 目录，不提前改变 alias。
+- 新增独立验证器，重算 `dataset_id`，并复核 Manifest Schema、所有分区/来源摘要/质量报告路径与 SHA-256、Parquet Schema、行数和时间范围；外部篡改会明确失败。
+- alias 使用独立原子 JSON 映射，默认禁止已有 alias 静默改指向；Windows 数据集目录使用纯 64 位哈希，Manifest 字段保留 `sha256:<hash>`。
+- 新增发布和复核 CLI，以及 7 组自动化测试，覆盖同内容幂等、alias/时间排除身份、数据/Universe 改变身份、质量阻断、篡改检测、故障注入和 alias 冲突；完整测试增至 116 项。
+- 新增 `research/dataset-manifest-publication.md`，同步更新数据契约、质量文档、主任务表和 README。DATA-005 只验收通用机制，BTCUSDT 2026-07 首个真实 verified 发布保留给 DATA-006。
+
+下一步：执行 `DATA-006`，使用当前 94 个标准分区和 DATA-004 通过报告发布首个 BTCUSDT 2026-07 verified `dataset_id`，运行独立验证并完成人工原始数据抽查。

@@ -84,4 +84,6 @@ data/metadata/quality/binance/usdm/BTCUSDT/YYYY/MM/
 - 多标的质量汇总及可配置 quality policy；
 - 页面展示、自动修复和 verified 发布。
 
-其中 verified 发布和不可变 `dataset_id` 由 `DATA-005` 完成。
+其中 verified 发布和不可变 `dataset_id` 已由
+[`dataset-manifest-publication.md`](dataset-manifest-publication.md) 的 `DATA-005` 通用机制完成；
+首次真实 BTCUSDT 数据集发布由 `DATA-006` 执行。

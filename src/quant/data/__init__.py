@@ -1,5 +1,6 @@
 """数据下载、规范化、存储与质量校验。"""
 
+from quant.data.aggregation import aggregate_kline_frame, compare_kline_frames
 from quant.data.binance import download_day, download_month
 from quant.data.contracts import (
     CONTRACT_VERSIONS,
@@ -42,6 +43,8 @@ from quant.data.usdm_sources import UsdmRawDownloadResult, download_usdm_raw_mon
 
 __all__ = [
     "CONTRACT_VERSIONS",
+    "aggregate_kline_frame",
+    "compare_kline_frames",
     "METADATA_CONTRACTS",
     "PartitionSummary",
     "QualityIssue",

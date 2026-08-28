@@ -143,3 +143,5 @@
 - `DATA-006` 已完成 BTCUSDT 2026-07 真实 USDⓈ-M 单月闭环：复用已落盘的 Binance 原始归档与 2026-08-24 exchangeInfo 快照，标准化 94 个日分区（成交价/标记价各 44,640 行、资金费率 93 行、合约规则 1 行）。
 - DATA-004 全量校验 `PASSED`，blocking=0、warnings=1（历史规则近似）；发布并独立校验 verified dataset `sha256:570cfbc9cb54946eb62a3361ed3eb631a9a3ac98f10aac9a94205920e4f0b1e8`，alias 为 `btcusdt_2026_07_v1`。
 - 人工抽查首日首尾 K 线及资金费率与原始归档一致；下一步：`DATA-007` 1m 到 5m/15m/1h 确定性聚合。
+
+- `DATA-007` 已开始：新增 UTC 自然边界聚合器、缺失 1m 时跳过不完整 Bar 的规则、月度批处理 CLI 和原生 5m 差异报告 CLI；已为 BTCUSDT 2026-07 生成 5m/15m/1h 成交价与标记价格派生分区（分别 8,928/2,976/744 根）。下一步：接入 Binance 原生 5m 归档完成逐字段对照。

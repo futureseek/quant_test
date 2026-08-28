@@ -137,3 +137,9 @@
 - 新增 `research/dataset-manifest-publication.md`，同步更新数据契约、质量文档、主任务表和 README。DATA-005 只验收通用机制，BTCUSDT 2026-07 首个真实 verified 发布保留给 DATA-006。
 
 下一步：执行 `DATA-006`，使用当前 94 个标准分区和 DATA-004 通过报告发布首个 BTCUSDT 2026-07 verified `dataset_id`，运行独立验证并完成人工原始数据抽查。
+
+20260829
+
+- `DATA-006` 已完成 BTCUSDT 2026-07 真实 USDⓈ-M 单月闭环：复用已落盘的 Binance 原始归档与 2026-08-24 exchangeInfo 快照，标准化 94 个日分区（成交价/标记价各 44,640 行、资金费率 93 行、合约规则 1 行）。
+- DATA-004 全量校验 `PASSED`，blocking=0、warnings=1（历史规则近似）；发布并独立校验 verified dataset `sha256:570cfbc9cb54946eb62a3361ed3eb631a9a3ac98f10aac9a94205920e4f0b1e8`，alias 为 `btcusdt_2026_07_v1`。
+- 人工抽查首日首尾 K 线及资金费率与原始归档一致；下一步：`DATA-007` 1m 到 5m/15m/1h 确定性聚合。

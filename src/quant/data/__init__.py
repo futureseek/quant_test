@@ -1,6 +1,12 @@
 """数据下载、规范化、存储与质量校验。"""
 
-from quant.data.aggregation import aggregate_kline_frame, compare_kline_frames
+from quant.data.aggregation import (
+    AggregatedPartitionResult,
+    IncrementalKlineAggregator,
+    aggregate_kline_frame,
+    compare_kline_frames,
+    publish_aggregated_partition,
+)
 from quant.data.binance import download_day, download_month
 from quant.data.contracts import (
     CONTRACT_VERSIONS,
@@ -39,10 +45,16 @@ from quant.data.usdm_quality import (
     UsdmQualityReport,
     validate_usdm_month,
 )
-from quant.data.usdm_sources import UsdmRawDownloadResult, download_usdm_raw_month
+from quant.data.usdm_sources import (
+    UsdmRawDownloadResult,
+    download_usdm_native_5m,
+    download_usdm_raw_month,
+)
 
 __all__ = [
     "CONTRACT_VERSIONS",
+    "AggregatedPartitionResult",
+    "IncrementalKlineAggregator",
     "aggregate_kline_frame",
     "compare_kline_frames",
     "METADATA_CONTRACTS",
@@ -66,12 +78,14 @@ __all__ = [
     "dataframe_from_rows",
     "download_day",
     "download_month",
+    "download_usdm_native_5m",
     "download_usdm_raw_month",
     "normalize_funding_rate_history",
     "normalize_instrument_snapshot",
     "normalize_kline_archive",
     "normalize_open_interest_history",
     "publish_usdm_dataset",
+    "publish_aggregated_partition",
     "resolve_dataset_alias",
     "standardize_usdm_month",
     "validate_ohlcv",

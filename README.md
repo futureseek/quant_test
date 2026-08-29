@@ -56,6 +56,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 | [USDⓈ-M 标准数据转换](research/standard-data-normalization.md) | DATA-003 已实现的 UTC、Decimal(38,18)、日分区和安全写入 |
 | [USDⓈ-M 数据质量校验](research/data-quality-validation.md) | DATA-004 已实现的阻断规则、警告和结构化质量报告 |
 | [Dataset Manifest 与原子发布](research/dataset-manifest-publication.md) | DATA-005 已实现的内容哈希身份、alias 和独立复核 |
+| [DATA-007 聚合进度](research/data-aggregation-progress.md) | 多周期聚合、真实产物及原生 5m 待验收项 |
 | [策略与交易平台规划](research/strategy-trading-platform-roadmap.md) | 策略、订单、账本、风控、执行、恢复和实盘准备 |
 | [绩效与研究平台规划](research/performance-research-platform-roadmap.md) | 指标产物、实验、比较、归因、报告和复盘 |
 | [Streamlit 投研控制台规划](research/visualization-platform-roadmap.md) | 展示页面、任务模型、控制流程和模拟盘监控 |

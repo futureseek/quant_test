@@ -57,6 +57,44 @@ class UsdmRawDownloadResult:
     exchange_info: RawArtifactResult
 
 
+def download_usdm_native_5m(
+    *,
+    data_root: Path,
+    symbol: str = "BTCUSDT",
+    month: str = "2026-07",
+    timeout_seconds: float = 60.0,
+    max_attempts: int = 3,
+    fetcher: ArtifactFetcher = fetch_http_artifact,
+) -> RawArtifactResult:
+    """Download the checksummed native 5m archive used only for comparison."""
+    validate_month(month)
+    normalized = symbol.upper()
+    if _SYMBOL_PATTERN.fullmatch(normalized) is None:
+        raise ValueError("symbol must be an uppercase Binance identifier")
+    filename = f"{normalized}-5m-{month}.zip"
+    url = f"{PUBLIC_ARCHIVE_BASE_URL}/klines/{normalized}/5m/{filename}"
+    year, month_number = month.split("-")
+    return publish_archive(
+        destination=UsdmDataPaths(data_root).raw_directory(StandardDataType.TRADE_KLINES)
+        / normalized
+        / "5m"
+        / year
+        / month_number,
+        archive_filename=filename,
+        source_url=url,
+        checksum_url=f"{url}.CHECKSUM",
+        observation_cutoff=_month_cutoff(month).isoformat(),
+        inspect_archive=lambda contents: inspect_csv_archive(
+            contents,
+            expected_filename=filename.removesuffix(".zip") + ".csv",
+            expected_columns=KLINE_COLUMNS,
+        ),
+        fetcher=fetcher,
+        timeout_seconds=timeout_seconds,
+        max_attempts=max_attempts,
+    )
+
+
 def build_trade_kline_archive_url(symbol: str, interval: str, month: str) -> str:
     normalized = _validate_source_parameters(symbol, interval, month)
     filename = f"{normalized}-{interval}-{month}.zip"

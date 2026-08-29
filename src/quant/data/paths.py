@@ -30,6 +30,8 @@ _ALL_PROCESSED_SUBDIRECTORIES = (
     "klines_1h",
     "mark_price_klines_1m",
     "mark_price_klines_5m",
+    "mark_price_klines_15m",
+    "mark_price_klines_1h",
     "funding_rates",
     "open_interest_5m",
     "instruments",

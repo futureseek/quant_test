@@ -18,11 +18,30 @@ from quant.data.usdm_sources import (
     build_funding_rate_history_url,
     build_mark_price_kline_archive_url,
     build_trade_kline_archive_url,
+    download_usdm_native_5m,
     download_usdm_raw_month,
     inspect_csv_archive,
     validate_exchange_info,
     validate_funding_rate_history,
 )
+
+
+def test_native_5m_download_is_checksummed_and_idempotent(tmp_path: Path) -> None:
+    url = (
+        "https://data.binance.vision/data/futures/um/monthly/klines/"
+        "BTCUSDT/5m/BTCUSDT-5m-2026-07.zip"
+    )
+    row = tuple(str(index) for index in range(12))
+    contents = zip_csv("BTCUSDT-5m-2026-07.csv", KLINE_COLUMNS, row)
+    fetcher = RoutingFetcher(
+        {url: contents, f"{url}.CHECKSUM": checksum(contents, "BTCUSDT-5m-2026-07.zip")}
+    )
+    first = download_usdm_native_5m(data_root=tmp_path, fetcher=fetcher)
+    second_fetcher = RoutingFetcher({})
+    second = download_usdm_native_5m(data_root=tmp_path, fetcher=second_fetcher)
+    assert not first.reused
+    assert second.reused
+    assert second_fetcher.calls == []
 
 
 def zip_csv(filename: str, header: tuple[str, ...], row: tuple[str, ...]) -> bytes:

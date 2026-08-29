@@ -7,7 +7,7 @@ from pathlib import Path
 
 import polars as pl
 
-from quant.data import aggregate_kline_frame
+from quant.data import aggregate_kline_frame, publish_aggregated_partition
 
 
 def main() -> int:
@@ -17,6 +17,7 @@ def main() -> int:
     parser.add_argument("--month", default="2026-07")
     parser.add_argument("--interval", required=True, choices=("5m", "15m", "1h"))
     parser.add_argument("--mark-price", action="store_true")
+    parser.add_argument("--source-dataset-id", required=True)
     args = parser.parse_args()
     source_name = "mark_price_klines_1m" if args.mark_price else "klines_1m"
     target_name = (
@@ -48,9 +49,13 @@ def main() -> int:
     total = 0
     for source in files:
         result = aggregate_kline_frame(pl.read_parquet(source), interval=args.interval)
-        destination = target_root / source.parent.name / "data.parquet"
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        result.write_parquet(destination)
+        destination = target_root / source.parent.name
+        publish_aggregated_partition(
+            destination=destination,
+            frame=result,
+            source_path=source,
+            source_dataset_id=args.source_dataset_id,
+        )
         total += result.height
     print(f"aggregated {len(files)} days, {total} complete {args.interval} bars")
     return 0

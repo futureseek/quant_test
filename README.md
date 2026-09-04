@@ -57,6 +57,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 | [USDⓈ-M 数据质量校验](research/data-quality-validation.md) | DATA-004 已实现的阻断规则、警告和结构化质量报告 |
 | [Dataset Manifest 与原子发布](research/dataset-manifest-publication.md) | DATA-005 已实现的内容哈希身份、alias 和独立复核 |
 | [DATA-007 聚合归档](research/data-aggregation-progress.md) | 多周期聚合、真实产物及原生 5m 零差异验收 |
+| [永续交易核心契约](research/trading-contracts.md) | TRADE-001 已实现的方向语义、身份链、状态机、Schema 和 legacy 迁移边界 |
 | [策略与交易平台规划](research/strategy-trading-platform-roadmap.md) | 策略、订单、账本、风控、执行、恢复和实盘准备 |
 | [绩效与研究平台规划](research/performance-research-platform-roadmap.md) | 指标产物、实验、比较、归因、报告和复盘 |
 | [Streamlit 投研控制台规划](research/visualization-platform-roadmap.md) | 展示页面、任务模型、控制流程和模拟盘监控 |
@@ -89,7 +90,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 5. `DATA-004` 核心数据质量检查与发布阻断已完成；
 6. `DATA-005` 内容哈希 Dataset Manifest 与原子发布机制已完成；
 7. 已完成 `DATA-006`～`DATA-008`：BTCUSDT 2026-07 verified 数据集、确定性多周期聚合、原生 5m 零差异对照，以及按 `dataset_id` 绑定的历史 Feed 和预热；
-8. 数据最小闭环已完成，当前从 `TRADE-001` 开始进入永续交易闭环；
+8. `TRADE-001` 永续交易核心契约已完成，当前从 `TRADE-002` 继续交易闭环；
 9. 再推进 Streamlit 控制、账户级绩效、正式策略研究和实时模拟盘。
 
 每个阶段以验收条件为准，不因代码完成或日期到达自动升级。

@@ -9,13 +9,12 @@ from datetime import datetime
 from decimal import Decimal
 
 from quant.core._validation import quantize_decimal
+from quant.core.trades import PositionSide, TradeStatus
 from quant.performance.contracts import (
     LoadedRunMetadata,
-    PositionSide,
     RawTradeRecord,
     TradePerformanceRecord,
     TradeResult,
-    TradeStatus,
 )
 
 _PROTECTIVE_REASONS = frozenset({"take_profit", "stop_loss"})

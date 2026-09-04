@@ -277,6 +277,14 @@ def _instrument_from_payload(value: object) -> InstrumentSpec | None:
             quantity_step=value["quantity_step"],
             min_quantity=value["min_quantity"],
             min_notional=value["min_notional"],
+            contract_type=(
+                str(value["contract_type"]) if value.get("contract_type") is not None else None
+            ),
+            margin_asset=(
+                str(value["margin_asset"]).upper()
+                if value.get("margin_asset") is not None
+                else None
+            ),
         )
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("instrument 字段缺失或无效") from error

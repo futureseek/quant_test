@@ -17,6 +17,8 @@ from quant.core import (
     MarketType,
     OrderSide,
     OrderStatus,
+    PositionEffect,
+    PositionSide,
 )
 from quant.core.intents import Intent
 from quant.core.orders import Order
@@ -87,10 +89,17 @@ class BuyThenSell(CtaStrategy):
             return []
         return [
             MarketOrderIntent(
+                intent_id=f"phase2:{side.value}:{bar.close_time.isoformat()}",
                 strategy_name=self.name,
+                strategy_version="1",
                 decided_at=ctx.now,
+                source_event_time=bar.close_time,
                 symbol=bar.symbol,
                 side=side,
+                position_side=PositionSide.LONG,
+                position_effect=(
+                    PositionEffect.OPEN if side is OrderSide.BUY else PositionEffect.CLOSE
+                ),
                 quantity="1",
             )
         ]
@@ -138,10 +147,13 @@ def test_fill_aligns_slippage_price_to_unfavorable_instrument_tick() -> None:
 def _order(side: OrderSide) -> Order:
     return Order(
         intent_id=f"{side.value}-intent",
+        client_order_id=f"{side.value}-order",
         symbol="BTCUSDT",
         side=side,
+        position_side=PositionSide.LONG,
+        position_effect=(PositionEffect.OPEN if side is OrderSide.BUY else PositionEffect.CLOSE),
         quantity="1",
-        submitted_at=datetime(2026, 1, 1, tzinfo=UTC),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
 
 

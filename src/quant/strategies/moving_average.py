@@ -9,6 +9,7 @@ from quant.core._validation import decimal_value, require_positive
 from quant.core.events import Bar
 from quant.core.intents import MarketOrderIntent, OrderSide
 from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
+from quant.core.trades import PositionEffect, PositionSide
 
 
 class MovingAverageCrossStrategy(CtaStrategy):
@@ -64,10 +65,15 @@ class MovingAverageCrossStrategy(CtaStrategy):
             return BarDecision(
                 intents=(
                     MarketOrderIntent(
+                        intent_id=f"{self.name}:{bar.close_time.isoformat()}:open-long",
                         strategy_name=self.name,
+                        strategy_version=self.version,
                         decided_at=ctx.now,
+                        source_event_time=bar.close_time,
                         symbol=bar.symbol,
                         side=OrderSide.BUY,
+                        position_side=PositionSide.LONG,
+                        position_effect=PositionEffect.OPEN,
                         quantity=self._order_quantity,
                         reason="sma_golden_cross",
                         stop_loss_pct=self._stop_loss_pct,

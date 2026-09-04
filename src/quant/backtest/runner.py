@@ -12,13 +12,14 @@ from quant.backtest.historical_feed import HistoricalFeed
 from quant.backtest.records import KlineRecord
 from quant.backtest.risk import PreTradeRiskManager, RiskDecisionStatus
 from quant.backtest.simulated import SimBrokerGateway
-from quant.backtest.trades import TradePlan, TradeRecord, TradeStatus
+from quant.backtest.trades import TradePlan, TradeRecord
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide
 from quant.core.orders import Fill, Order, OrderStatus, OrderUpdate, apply_order_update
-from quant.core.portfolio import PortfolioSnapshot, Position
+from quant.core.portfolio import AccountSnapshot, Position
 from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
+from quant.core.trades import PositionEffect, PositionSide, TradeStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +31,7 @@ class BacktestResult:
     fills: tuple[Fill, ...]
     trade_records: tuple[TradeRecord, ...]
     kline_records: tuple[KlineRecord, ...]
-    final_portfolio: PortfolioSnapshot
+    final_portfolio: AccountSnapshot
     config: BacktestConfig
 
 
@@ -75,7 +76,7 @@ class _CashPortfolio:
         timestamp: datetime,
         prices: dict[str, Decimal],
         open_order_ids: tuple[str, ...],
-    ) -> PortfolioSnapshot:
+    ) -> AccountSnapshot:
         """按最新可见价格创建不可变账户快照。"""
         positions: dict[str, Position] = {}
         equity = self.cash
@@ -90,12 +91,13 @@ class _CashPortfolio:
             positions[symbol] = Position(
                 symbol=symbol,
                 quantity=quantity,
+                position_side=PositionSide.LONG,
                 average_entry_price=average_entry_price,
                 realized_pnl=self.realized_pnls.get(symbol, Decimal("0")),
                 unrealized_pnl=unrealized_pnl,
             )
             equity = quantize_decimal(equity + quantity * price)
-        return PortfolioSnapshot(
+        return AccountSnapshot(
             timestamp=timestamp,
             quote_currency=self.quote_currency,
             cash=self.cash,
@@ -110,7 +112,7 @@ class _BacktestContext(StrategyContext):
 
     def __init__(self, quote_currency: str) -> None:
         self._now: datetime | None = None
-        self._portfolio: PortfolioSnapshot | None = None
+        self._portfolio: AccountSnapshot | None = None
         self._history: list[Bar] = []
         self._quote_currency = quote_currency
 
@@ -122,7 +124,7 @@ class _BacktestContext(StrategyContext):
         return self._now
 
     @property
-    def portfolio(self) -> PortfolioSnapshot:
+    def portfolio(self) -> AccountSnapshot:
         """当前引擎事件对应的账户快照。"""
         if self._portfolio is None:
             raise RuntimeError("策略上下文尚未初始化")
@@ -136,7 +138,7 @@ class _BacktestContext(StrategyContext):
             bar for bar in self._history if bar.symbol == symbol and bar.interval == interval
         )[-bars:]
 
-    def update(self, now: datetime, portfolio: PortfolioSnapshot) -> None:
+    def update(self, now: datetime, portfolio: AccountSnapshot) -> None:
         """由引擎更新当前事件的可见状态。"""
         self._now = now
         self._portfolio = portfolio
@@ -344,6 +346,15 @@ class BacktestEngine:
                 )
                 self._strategy.on_order(context, update)
                 continue
+            creates_trade = order.stop_loss_pct is not None and order.take_profit_pct is not None
+            if creates_trade:
+                if active_trade is not None:
+                    raise RuntimeError("当前 MVP 不支持同时存在多笔活动交易")
+                trade_sequence += 1
+                trade_id = f"bt-trade-{trade_sequence:08d}"
+                order = replace(order, trade_id=trade_id)
+                simulated_fill = replace(simulated_fill, trade_id=trade_id)
+                orders[index] = order
             portfolio.apply_fill(simulated_fill)
             fill_update = OrderUpdate(
                 client_order_id=order.client_order_id,
@@ -361,9 +372,7 @@ class BacktestEngine:
             )
             self._strategy.on_order(context, fill_update)
             self._strategy.on_trade(context, simulated_fill)
-            if order.stop_loss_pct is not None and order.take_profit_pct is not None:
-                if active_trade is not None:
-                    raise RuntimeError("当前 MVP 不支持同时存在多笔活动交易")
+            if creates_trade:
                 source_bar_open_time = order.source_bar_open_time
                 source_bar_close_time = order.source_bar_close_time
                 stop_loss_pct = order.stop_loss_pct
@@ -372,15 +381,12 @@ class BacktestEngine:
                 assert source_bar_close_time is not None
                 assert stop_loss_pct is not None
                 assert take_profit_pct is not None
-                trade_sequence += 1
-                trade_id = f"bt-trade-{trade_sequence:08d}"
-                order = replace(order, trade_id=trade_id)
-                orders[index] = order
+                assert order.trade_id is not None
                 record = TradeRecord(
-                    trade_id=trade_id,
+                    trade_id=order.trade_id,
                     symbol=order.symbol,
                     interval=order.source_interval or "",
-                    direction=OrderSide.BUY,
+                    position_side=order.position_side,
                     status=TradeStatus.OPEN,
                     entry_signal_bar_open_time=source_bar_open_time,
                     entry_signal_bar_close_time=source_bar_close_time,
@@ -395,6 +401,10 @@ class BacktestEngine:
                     take_profit_price=quantize_decimal(
                         simulated_fill.price * (Decimal("1") + take_profit_pct)
                     ),
+                    entry_intent_id=order.intent_id,
+                    entry_client_order_id=order.client_order_id,
+                    entry_broker_order_id=simulated_fill.broker_order_id,
+                    entry_fill_id=simulated_fill.fill_id,
                 )
                 trade_records.append(record)
                 active_trade = TradePlan(
@@ -428,19 +438,28 @@ class BacktestEngine:
         if trigger is None:
             return active_trade
         reference_price, exit_reason, fill_assumption = trigger
+        exit_intent_id = f"{active_trade.entry_order.trade_id}-exit-intent"
         order = Order(
-            intent_id=active_trade.entry_order.intent_id,
+            intent_id=exit_intent_id,
+            client_order_id=f"{active_trade.entry_order.trade_id}-exit",
             symbol=bar.symbol,
             side=OrderSide.SELL,
+            position_side=PositionSide.LONG,
+            position_effect=PositionEffect.CLOSE,
             quantity=active_trade.entry_fill.quantity,
-            submitted_at=bar.open_time,
-            client_order_id=f"{active_trade.entry_order.trade_id}-exit",
+            created_at=bar.open_time,
             source_bar_open_time=bar.open_time,
             source_bar_close_time=bar.close_time,
             source_interval=bar.interval,
             reason=exit_reason,
             trade_id=active_trade.entry_order.trade_id,
         )
+        submitted_update = OrderUpdate(
+            client_order_id=order.client_order_id,
+            status=OrderStatus.SUBMITTED,
+            updated_at=bar.open_time,
+        )
+        order = apply_order_update(order, submitted_update)
         accepted_update = OrderUpdate(
             client_order_id=order.client_order_id,
             status=OrderStatus.ACCEPTED,
@@ -448,7 +467,9 @@ class BacktestEngine:
         )
         order = apply_order_update(order, accepted_update)
         orders.append(order)
+        order_updates.append(submitted_update)
         order_updates.append(accepted_update)
+        self._strategy.on_order(context, submitted_update)
         self._strategy.on_order(context, accepted_update)
         simulated_fill = gateway.fill_protective_exit(order, bar, reference_price)
         decision = risk_manager.assess(
@@ -500,6 +521,10 @@ class BacktestEngine:
             fill_assumption=fill_assumption,
             return_rate=net_return,
             holding_bars=bar_sequence - active_trade.entry_bar_sequence,
+            exit_intent_id=exit_intent_id,
+            exit_client_order_id=order.client_order_id,
+            exit_broker_order_id=simulated_fill.broker_order_id,
+            exit_fill_id=simulated_fill.fill_id,
         )
         return None
 
@@ -536,6 +561,12 @@ class BacktestEngine:
                 raise ValueError("意图标的必须与历史数据标的一致")
             if intent.decided_at != bar.close_time:
                 raise ValueError("意图 decided_at 必须等于当前 Bar 的 close_time")
+            if intent.source_event_time != bar.close_time:
+                raise ValueError("意图 source_event_time 必须等于当前 Bar 的 close_time")
+            if any(order.intent_id == intent.intent_id for order in orders):
+                raise ValueError("intent_id 不得重复")
+            if intent.position_side is not PositionSide.LONG:
+                raise ValueError("现货回归引擎不执行 short；永续执行由后续任务接入")
             if intent.side == OrderSide.BUY and active_trade is not None:
                 raise ValueError("当前 MVP 不支持活动交易期间再次开仓")
             if intent.side == OrderSide.BUY and any(
@@ -548,11 +579,13 @@ class BacktestEngine:
             order_sequence += 1
             order = Order(
                 intent_id=intent.intent_id,
+                client_order_id=f"bt-order-{order_sequence:08d}",
                 symbol=intent.symbol,
                 side=intent.side,
+                position_side=intent.position_side,
+                position_effect=intent.position_effect,
                 quantity=intent.quantity,
-                submitted_at=bar.close_time,
-                client_order_id=f"bt-order-{order_sequence:08d}",
+                created_at=bar.close_time,
                 source_bar_open_time=bar.open_time,
                 source_bar_close_time=bar.close_time,
                 source_interval=bar.interval,
@@ -560,6 +593,12 @@ class BacktestEngine:
                 stop_loss_pct=intent.stop_loss_pct,
                 take_profit_pct=intent.take_profit_pct,
             )
+            submitted_update = OrderUpdate(
+                client_order_id=order.client_order_id,
+                status=OrderStatus.SUBMITTED,
+                updated_at=bar.close_time,
+            )
+            order = apply_order_update(order, submitted_update)
             accepted_update = OrderUpdate(
                 client_order_id=order.client_order_id,
                 status=OrderStatus.ACCEPTED,
@@ -567,8 +606,10 @@ class BacktestEngine:
             )
             order = apply_order_update(order, accepted_update)
             orders.append(order)
+            order_updates.append(submitted_update)
             order_updates.append(accepted_update)
             pending_order_indexes.append(len(orders) - 1)
+            self._strategy.on_order(context, submitted_update)
             self._strategy.on_order(context, accepted_update)
         return order_sequence
 

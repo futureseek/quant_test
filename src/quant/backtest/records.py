@@ -15,6 +15,7 @@ from quant.backtest.config import BacktestOutputConfig
 from quant.backtest.trades import TradeRecord
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
+from quant.core.orders import OrderStatus
 
 if TYPE_CHECKING:
     from quant.backtest.runner import BacktestResult
@@ -114,10 +115,13 @@ class BacktestRecordWriter:
     @staticmethod
     def _write_trades(path: Path, records: Sequence[TradeRecord]) -> None:
         fields = [
+            "schema_version",
             "trade_id",
             "symbol",
             "interval",
-            "direction",
+            "position_side",
+            "entry_order_side",
+            "exit_order_side",
             "status",
             "entry_signal_bartime",
             "entry_time",
@@ -135,6 +139,14 @@ class BacktestRecordWriter:
             "fill_assumption",
             "return_rate",
             "holding_bars",
+            "entry_intent_id",
+            "entry_client_order_id",
+            "entry_broker_order_id",
+            "entry_fill_id",
+            "exit_intent_id",
+            "exit_client_order_id",
+            "exit_broker_order_id",
+            "exit_fill_id",
         ]
         rows = [_trade_row(record) for record in records]
         _write_csv(path, fields, rows)
@@ -142,12 +154,15 @@ class BacktestRecordWriter:
     @staticmethod
     def _write_orders(path: Path, result: BacktestResult, run_id: str) -> None:
         fields = [
+            "schema_version",
             "run_id",
             "intent_id",
             "client_order_id",
             "broker_order_id",
             "symbol",
             "side",
+            "position_side",
+            "position_effect",
             "interval",
             "requested_quantity",
             "status",
@@ -155,21 +170,27 @@ class BacktestRecordWriter:
             "filled_quantity",
             "reason",
             "trade_id",
+            "fill_id",
             "source_bar_open_time",
             "source_bar_close_time",
         ]
         orders = {order.client_order_id: order for order in result.orders}
+        fills = {fill.client_order_id: fill for fill in result.fills}
         rows = []
         for update in result.order_updates:
             order = orders[update.client_order_id]
+            fill = fills.get(update.client_order_id)
             rows.append(
                 {
+                    "schema_version": order.schema_version,
                     "run_id": run_id,
                     "intent_id": order.intent_id,
                     "client_order_id": order.client_order_id,
-                    "broker_order_id": update.broker_order_id or order.broker_order_id or "",
+                    "broker_order_id": update.broker_order_id or "",
                     "symbol": order.symbol,
                     "side": order.side.value,
+                    "position_side": order.position_side.value,
+                    "position_effect": order.position_effect.value,
                     "interval": order.source_interval or "",
                     "requested_quantity": _number(order.quantity),
                     "status": update.status.value,
@@ -177,6 +198,11 @@ class BacktestRecordWriter:
                     "filled_quantity": _number(update.filled_quantity),
                     "reason": update.reason or order.reason or "",
                     "trade_id": order.trade_id or "",
+                    "fill_id": (
+                        fill.fill_id
+                        if fill is not None and update.status is OrderStatus.FILLED
+                        else ""
+                    ),
                     "source_bar_open_time": _timestamp(order.source_bar_open_time),
                     "source_bar_close_time": _timestamp(order.source_bar_close_time),
                 }
@@ -186,10 +212,13 @@ class BacktestRecordWriter:
 
 def _trade_row(record: TradeRecord) -> dict[str, object]:
     return {
+        "schema_version": record.schema_version,
         "trade_id": record.trade_id,
         "symbol": record.symbol,
         "interval": record.interval,
-        "direction": record.direction.value,
+        "position_side": record.position_side.value,
+        "entry_order_side": "buy" if record.position_side.value == "long" else "sell",
+        "exit_order_side": "sell" if record.position_side.value == "long" else "buy",
         "status": record.status.value,
         "entry_signal_bartime": _timestamp(record.entry_signal_bar_close_time),
         "entry_time": _timestamp(record.entry_time),
@@ -207,6 +236,14 @@ def _trade_row(record: TradeRecord) -> dict[str, object]:
         "fill_assumption": record.fill_assumption or "",
         "return_rate": _number(record.return_rate),
         "holding_bars": "" if record.holding_bars is None else record.holding_bars,
+        "entry_intent_id": record.entry_intent_id,
+        "entry_client_order_id": record.entry_client_order_id,
+        "entry_broker_order_id": record.entry_broker_order_id or "",
+        "entry_fill_id": record.entry_fill_id,
+        "exit_intent_id": record.exit_intent_id or "",
+        "exit_client_order_id": record.exit_client_order_id or "",
+        "exit_broker_order_id": record.exit_broker_order_id or "",
+        "exit_fill_id": record.exit_fill_id or "",
     }
 
 

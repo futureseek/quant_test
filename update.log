@@ -158,3 +158,15 @@
 - DATA-008 定向测试 9 项、全量测试 129 项通过；Ruff lint、源码格式检查和 strict mypy 通过。真实 dataset 独立复核通过：94 个分区、89,374 行、warnings=1；真实 5m Feed 成功加载 3,516 根 Bar（含 60 根预热）并对齐全部市场事实。
 
 下一步：执行 `TRADE-001`，升级永续交易核心领域契约并保留 legacy 兼容。
+
+20260905
+
+- 完成 `TRADE-001` 永续交易核心契约：新增统一的 `PositionSide`、`PositionEffect`、`Trade` 和 `AccountSnapshot`，Intent、Order、OrderUpdate、Fill、Trade、Position 与账户快照共享 `schema_version=1`。
+- 删除核心中的旧 `PortfolioSnapshot` 和模糊交易 `direction` 形式；long/short 与 open/close 显式决定唯一 buy/sell 订单方向，错误组合在构造时直接拒绝。
+- Intent 强制记录显式稳定 ID、策略版本、决策时间和来源事件时间；Order/Fill/Trade 固化 `intent_id -> client_order_id -> broker_order_id -> fill_id -> trade_id` 身份链，回测重复运行得到相同订单和成交身份。
+- 订单状态机升级为 `CREATED -> SUBMITTED -> ACCEPTED -> PARTIALLY_FILLED -> FILLED`，并支持 REJECTED、EXPIRED、CANCEL_PENDING 和 CANCELED；非法转换、成交量倒退和终态恢复均拒绝。
+- 新版 `traderecord.csv` 和 `orderrecord.csv` 写出 Schema、显式持仓/订单语义及 entry/exit 身份字段；`run_manifest.json` 保存交易契约和 InstrumentSpec 版本。
+- legacy 兼容仅保留在绩效 CSV loader 输入边界：无 Schema 的旧现货 `direction` 记录会立即迁移为新 `PositionSide`；版本化记录不得混入 legacy 字段，系统内部不保留两套领域模型。
+- 新增 long/short 四种开平仓方向、永续 InstrumentSpec、Decimal/UTC、Trade/AccountSnapshot、完整状态机、重复 Intent、确定性身份、新旧绩效记录边界等测试；全量 147 项测试通过，Ruff、格式检查和 strict mypy 通过。
+
+下一步：执行 `TRADE-002`，将策略模板重构为固定的 `check_exit()` / `check_entry()` 生命周期。

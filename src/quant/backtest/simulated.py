@@ -56,14 +56,18 @@ class SimBrokerGateway:
         fee = quantize_decimal(order.quantity * execution_price * self.config.taker_fee_rate)
         return Fill(
             fill_id=f"sim-fill-{self._fill_sequence:08d}",
+            intent_id=order.intent_id,
             client_order_id=order.client_order_id,
             broker_order_id=f"sim-{order.client_order_id}",
             symbol=order.symbol,
             side=order.side,
+            position_side=order.position_side,
+            position_effect=order.position_effect,
             quantity=order.quantity,
             price=execution_price,
             fee=fee,
             filled_at=filled_at,
+            trade_id=order.trade_id,
             reference_price=reference_price,
         )
 

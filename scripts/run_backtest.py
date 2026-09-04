@@ -18,6 +18,7 @@ from quant.backtest import (  # noqa: E402
     BacktestRecordWriter,
     HistoricalFeed,
 )
+from quant.core.trades import TRADING_CONTRACT_SCHEMA_VERSION  # noqa: E402
 from quant.strategies import create_strategy  # noqa: E402
 
 
@@ -62,6 +63,7 @@ def _run_manifest(
     return {
         "schema_version": 1,
         "artifact_type": "backtest_run",
+        "contract_versions": {"trading": TRADING_CONTRACT_SCHEMA_VERSION},
         "created_at": _timestamp(datetime.now(UTC)),
         "run_id": job.output.run_id,
         "data": _data_manifest(job, feed),
@@ -70,6 +72,9 @@ def _run_manifest(
             "base_currency": instrument.base_currency,
             "quote_currency": instrument.quote_currency,
             "market_type": instrument.market_type.value,
+            "contract_type": instrument.contract_type,
+            "margin_asset": instrument.margin_asset,
+            "schema_version": instrument.schema_version,
             "price_tick_size": _number(instrument.price_tick_size),
             "quantity_step": _number(instrument.quantity_step),
             "min_quantity": _number(instrument.min_quantity),
@@ -77,6 +82,7 @@ def _run_manifest(
         },
         "strategy": {
             "name": job.strategy_name,
+            "version": "1",
             "parameters": dict(job.strategy_parameters),
         },
         "execution": {

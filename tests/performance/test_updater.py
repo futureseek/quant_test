@@ -69,6 +69,50 @@ def test_update_performance_writes_long_short_open_trade_parquet(tmp_path: Path)
     assert manifest["calculation_scope"]["account_equity_metrics_included"] is False
 
 
+def test_versioned_trade_record_uses_explicit_sides_and_identity_chain(tmp_path: Path) -> None:
+    row = _trade_row(
+        "trade-versioned",
+        "buy",
+        exit_price="110",
+        exit_fee="0",
+        return_rate="0.1",
+    )
+    row.pop("direction")
+    row.update(
+        {
+            "schema_version": "1",
+            "position_side": "long",
+            "entry_order_side": "buy",
+            "exit_order_side": "sell",
+            "entry_intent_id": "intent-1",
+            "entry_client_order_id": "client-1",
+            "entry_broker_order_id": "broker-1",
+            "entry_fill_id": "fill-1",
+            "exit_intent_id": "intent-2",
+            "exit_client_order_id": "client-2",
+            "exit_broker_order_id": "broker-2",
+            "exit_fill_id": "fill-2",
+        }
+    )
+    config_path = _write_fixture_run(tmp_path, [row])
+
+    result = update_performance(PerformanceJobConfig.from_json(config_path))
+
+    trade = pl.read_parquet(result.paths["trades"]).row(0, named=True)
+    assert trade["position_side"] == "long"
+    assert trade["entry_order_side"] == "buy"
+    assert trade["exit_order_side"] == "sell"
+
+
+def test_versioned_trade_record_rejects_legacy_direction(tmp_path: Path) -> None:
+    row = _trade_row("mixed", "buy", exit_price="110", return_rate="0.1")
+    row["schema_version"] = "1"
+    config_path = _write_fixture_run(tmp_path, [row])
+
+    with pytest.raises(ValueError, match="不得包含 legacy direction"):
+        update_performance(PerformanceJobConfig.from_json(config_path))
+
+
 def test_update_performance_rejects_inconsistent_reported_return_rate(tmp_path: Path) -> None:
     config_path = _write_fixture_run(
         tmp_path,

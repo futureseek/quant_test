@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from quant.core import Bar, OrderSide, PortfolioSnapshot, Position
+from quant.core import AccountSnapshot, Bar, OrderSide, Position, PositionSide
 from quant.core.strategy import StrategyContext
 from quant.strategies import create_strategy
 from quant.strategies.moving_average import MovingAverageCrossStrategy
@@ -19,11 +19,18 @@ class _Context(StrategyContext):
         self._bars = bars
         self._now = bars[-1].close_time
         positions = (
-            {"BTCUSDT": Position("BTCUSDT", quantity, average_entry_price="100")}
+            {
+                "BTCUSDT": Position(
+                    "BTCUSDT",
+                    quantity,
+                    PositionSide.LONG,
+                    average_entry_price="100",
+                )
+            }
             if quantity > 0
             else {}
         )
-        self._portfolio = PortfolioSnapshot(
+        self._portfolio = AccountSnapshot(
             timestamp=self._now,
             quote_currency="USDT",
             cash="10000",
@@ -37,7 +44,7 @@ class _Context(StrategyContext):
         return self._now
 
     @property
-    def portfolio(self) -> PortfolioSnapshot:
+    def portfolio(self) -> AccountSnapshot:
         return self._portfolio
 
     def history(self, symbol: str, interval: str, bars: int) -> tuple[Bar, ...]:

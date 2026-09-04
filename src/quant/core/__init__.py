@@ -4,8 +4,15 @@ from quant.core.events import Bar, MarketSlice, Tick
 from quant.core.instruments import InstrumentSpec, MarketType
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide, TargetPositionIntent
 from quant.core.orders import Fill, Order, OrderStatus, OrderType, OrderUpdate
-from quant.core.portfolio import PortfolioSnapshot, Position
+from quant.core.portfolio import AccountSnapshot, Position
 from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
+from quant.core.trades import (
+    PositionEffect,
+    PositionSide,
+    Trade,
+    TradeStatus,
+    expected_order_side,
+)
 
 __all__ = [
     "Bar",
@@ -22,9 +29,14 @@ __all__ = [
     "OrderStatus",
     "OrderType",
     "OrderUpdate",
-    "PortfolioSnapshot",
+    "AccountSnapshot",
+    "PositionEffect",
+    "PositionSide",
     "Position",
     "StrategyContext",
     "TargetPositionIntent",
+    "Trade",
+    "TradeStatus",
+    "expected_order_side",
     "Tick",
 ]

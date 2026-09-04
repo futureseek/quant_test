@@ -14,6 +14,7 @@ from quant.core._validation import (
     require_non_negative,
     require_utc,
 )
+from quant.core.trades import TRADING_CONTRACT_SCHEMA_VERSION, PositionSide
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,12 +23,17 @@ class Position:
 
     symbol: str
     quantity: Decimal
+    position_side: PositionSide
     average_entry_price: Decimal | None = None
     realized_pnl: Decimal = Decimal("0")
     unrealized_pnl: Decimal = Decimal("0")
+    schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        if self.schema_version != TRADING_CONTRACT_SCHEMA_VERSION:
+            raise ValueError("Position schema_version 不受支持")
         require_non_blank(self.symbol, "symbol")
+        object.__setattr__(self, "position_side", PositionSide(self.position_side))
         quantity = decimal_value(self.quantity, "quantity")
         object.__setattr__(self, "quantity", quantity)
         for field_name in ("realized_pnl", "unrealized_pnl"):
@@ -42,8 +48,8 @@ class Position:
 
 
 @dataclass(frozen=True, slots=True)
-class PortfolioSnapshot:
-    """某一 UTC 时点的只读账户快照。"""
+class AccountSnapshot:
+    """Versioned, read-only account snapshot; margin facts arrive in TRADE-003."""
 
     timestamp: datetime
     quote_currency: str
@@ -51,8 +57,11 @@ class PortfolioSnapshot:
     equity: Decimal
     positions: Mapping[str, Position] = field(default_factory=dict)
     open_order_ids: tuple[str, ...] = ()
+    schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        if self.schema_version != TRADING_CONTRACT_SCHEMA_VERSION:
+            raise ValueError("AccountSnapshot schema_version 不受支持")
         require_utc(self.timestamp, "timestamp")
         require_non_blank(self.quote_currency, "quote_currency")
         for field_name in ("cash", "equity"):

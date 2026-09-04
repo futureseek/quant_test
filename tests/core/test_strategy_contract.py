@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from quant.core import Bar, BarDecision, CtaStrategy, PortfolioSnapshot, StrategyContext
+from quant.core import AccountSnapshot, Bar, BarDecision, CtaStrategy, StrategyContext
 
 
 class EmptyContext:
@@ -10,8 +10,8 @@ class EmptyContext:
         return datetime(2026, 1, 1, tzinfo=UTC)
 
     @property
-    def portfolio(self) -> PortfolioSnapshot:
-        return PortfolioSnapshot(
+    def portfolio(self) -> AccountSnapshot:
+        return AccountSnapshot(
             timestamp=self.now,
             quote_currency="USDT",
             cash=Decimal("100"),

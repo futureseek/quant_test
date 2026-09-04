@@ -5,7 +5,16 @@ from pathlib import Path
 import pytest
 
 from quant.backtest import BacktestConfig, BacktestEngine, HistoricalFeed, TradeStatus
-from quant.core import Bar, CtaStrategy, InstrumentSpec, MarketOrderIntent, MarketType, OrderSide
+from quant.core import (
+    Bar,
+    CtaStrategy,
+    InstrumentSpec,
+    MarketOrderIntent,
+    MarketType,
+    OrderSide,
+    PositionEffect,
+    PositionSide,
+)
 from quant.core.intents import Intent
 from quant.core.strategy import StrategyContext
 
@@ -24,10 +33,15 @@ class ProtectiveEntryStrategy(CtaStrategy):
         self._entered = True
         return [
             MarketOrderIntent(
+                intent_id=f"trade:{bar.close_time.isoformat()}",
                 strategy_name=self.name,
+                strategy_version="1",
                 decided_at=ctx.now,
+                source_event_time=bar.close_time,
                 symbol=bar.symbol,
                 side=OrderSide.BUY,
+                position_side=PositionSide.LONG,
+                position_effect=PositionEffect.OPEN,
                 quantity="1",
                 reason="test_entry",
                 stop_loss_pct="0.1",

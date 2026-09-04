@@ -12,7 +12,15 @@ import polars as pl
 import pytest
 
 from quant.backtest import BacktestDataSelection, BacktestEngine, HistoricalFeed
-from quant.core import Bar, BarDecision, CtaStrategy, MarketOrderIntent, OrderSide
+from quant.core import (
+    Bar,
+    BarDecision,
+    CtaStrategy,
+    MarketOrderIntent,
+    OrderSide,
+    PositionEffect,
+    PositionSide,
+)
 from quant.core.strategy import StrategyContext
 from quant.data import aggregate_kline_frame, publish_aggregated_partition
 from quant.data.contracts import (
@@ -48,10 +56,15 @@ class WarmupStrategy(CtaStrategy):
         if size <= 2:
             intents = (
                 MarketOrderIntent(
+                    intent_id=f"warmup:{bar.close_time.isoformat()}",
                     strategy_name=self.name,
+                    strategy_version="1",
                     decided_at=ctx.now,
+                    source_event_time=bar.close_time,
                     symbol=bar.symbol,
                     side=OrderSide.BUY,
+                    position_side=PositionSide.LONG,
+                    position_effect=PositionEffect.OPEN,
                     quantity="0.1",
                 ),
             )
@@ -187,7 +200,7 @@ def test_warmup_updates_features_but_cannot_submit_intents(
     assert result.kline_records[1].features["history_size"] == Decimal(2)
     assert result.kline_records[1].features == full_history_result.kline_records[1].features
     assert len(result.orders) == 1
-    assert result.orders[0].submitted_at == START + timedelta(minutes=10)
+    assert result.orders[0].created_at == START + timedelta(minutes=10)
 
 
 def test_run_manifest_freezes_dataset_lineage(

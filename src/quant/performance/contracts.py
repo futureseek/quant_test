@@ -10,23 +10,11 @@ from typing import Final, TypeAlias
 
 import polars as pl
 
+from quant.core.trades import PositionSide, TradeStatus
+
 METRICS_SPEC_VERSION: Final = "1.0"
 DECIMAL_TYPE: Final = pl.Decimal(precision=38, scale=6)
 PolarsSchemaType: TypeAlias = pl.DataType | type[pl.DataType]
-
-
-class PositionSide(StrEnum):
-    """完整交易的持仓方向，而非单笔订单方向。"""
-
-    LONG = "long"
-    SHORT = "short"
-
-
-class TradeStatus(StrEnum):
-    """一笔交易在绩效更新时的闭合状态。"""
-
-    OPEN = "open"
-    CLOSED = "closed"
 
 
 class TradeResult(StrEnum):

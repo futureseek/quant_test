@@ -17,11 +17,10 @@ from quant.core._validation import (
     require_non_negative,
     require_positive,
 )
+from quant.core.trades import PositionSide, TradeStatus
 from quant.performance.contracts import (
     LoadedRunMetadata,
-    PositionSide,
     RawTradeRecord,
-    TradeStatus,
 )
 
 _REQUIRED_TRADE_COLUMNS = frozenset(
@@ -46,6 +45,22 @@ _REQUIRED_TRADE_COLUMNS = frozenset(
         "fill_assumption",
         "return_rate",
         "holding_bars",
+    }
+)
+_VERSIONED_TRADE_COLUMNS = frozenset(
+    {
+        "schema_version",
+        "position_side",
+        "entry_order_side",
+        "exit_order_side",
+        "entry_intent_id",
+        "entry_client_order_id",
+        "entry_broker_order_id",
+        "entry_fill_id",
+        "exit_intent_id",
+        "exit_client_order_id",
+        "exit_broker_order_id",
+        "exit_fill_id",
     }
 )
 
@@ -110,8 +125,18 @@ def load_trade_records(path: Path, metadata: LoadedRunMetadata) -> tuple[RawTrad
             if missing:
                 names = ", ".join(sorted(missing))
                 raise ValueError(f"traderecord.csv 缺少必要字段：{names}")
+            versioned = "schema_version" in reader.fieldnames
+            if versioned:
+                if "direction" in reader.fieldnames:
+                    raise ValueError("版本化 traderecord.csv 不得包含 legacy direction")
+                missing_versioned = _VERSIONED_TRADE_COLUMNS.difference(reader.fieldnames)
+                if missing_versioned:
+                    names = ", ".join(sorted(missing_versioned))
+                    raise ValueError(f"版本化 traderecord.csv 缺少必要字段：{names}")
+            elif "direction" not in reader.fieldnames:
+                raise ValueError("legacy traderecord.csv 必须提供 direction")
             records = tuple(
-                _parse_trade_row(row, row_number, metadata)
+                _parse_trade_row(row, row_number, metadata, versioned=versioned)
                 for row_number, row in enumerate(reader, 2)
             )
     except OSError as error:
@@ -123,7 +148,11 @@ def load_trade_records(path: Path, metadata: LoadedRunMetadata) -> tuple[RawTrad
 
 
 def _parse_trade_row(
-    row: Mapping[str, str | None], row_number: int, metadata: LoadedRunMetadata
+    row: Mapping[str, str | None],
+    row_number: int,
+    metadata: LoadedRunMetadata,
+    *,
+    versioned: bool,
 ) -> RawTradeRecord:
     prefix = f"traderecord.csv 第 {row_number} 行"
     try:
@@ -131,7 +160,9 @@ def _parse_trade_row(
         interval = _row_text(row, "interval")
         if symbol != metadata.symbol or interval != metadata.interval:
             raise ValueError("标的或周期与 run_manifest.json 不一致")
-        position_side, entry_order_side, exit_order_side = _resolve_sides(row)
+        if versioned and _row_text(row, "schema_version") != "1":
+            raise ValueError("不支持的交易记录 schema_version")
+        position_side, entry_order_side, exit_order_side = _resolve_sides(row, legacy=not versioned)
         status = TradeStatus(_row_text(row, "status"))
         record = RawTradeRecord(
             trade_id=_row_text(row, "trade_id"),
@@ -161,6 +192,8 @@ def _parse_trade_row(
             holding_bars=_row_optional_int(row, "holding_bars"),
         )
         _validate_trade_state(record)
+        if versioned:
+            _validate_versioned_identity(row, status)
         return record
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f"{prefix} 无效：{error}") from error
@@ -201,12 +234,14 @@ def _validate_trade_state(record: RawTradeRecord) -> None:
         raise ValueError("holding_bars 不得小于 0")
 
 
-def _resolve_sides(row: Mapping[str, str | None]) -> tuple[PositionSide, str, str]:
+def _resolve_sides(row: Mapping[str, str | None], *, legacy: bool) -> tuple[PositionSide, str, str]:
     explicit_position_side = _row_optional_text(row, "position_side")
     legacy_direction = _row_optional_text(row, "direction")
-    if explicit_position_side is not None:
-        position_side = PositionSide(explicit_position_side.lower())
-    elif legacy_direction is not None:
+    if legacy:
+        if explicit_position_side is not None:
+            raise ValueError("legacy 记录不得混入 position_side")
+        if legacy_direction is None:
+            raise ValueError("legacy 记录必须提供 direction")
         direction = legacy_direction.lower()
         if direction == "buy":
             position_side = PositionSide.LONG
@@ -215,7 +250,11 @@ def _resolve_sides(row: Mapping[str, str | None]) -> tuple[PositionSide, str, st
         else:
             raise ValueError("direction 只能为 buy 或 sell")
     else:
-        raise ValueError("缺少 position_side；旧格式必须提供 direction")
+        if legacy_direction is not None:
+            raise ValueError("版本化记录不得使用 legacy direction")
+        if explicit_position_side is None:
+            raise ValueError("版本化记录必须提供 position_side")
+        position_side = PositionSide(explicit_position_side.lower())
     expected_entry = "buy" if position_side == PositionSide.LONG else "sell"
     expected_exit = "sell" if position_side == PositionSide.LONG else "buy"
     entry_order_side = (_row_optional_text(row, "entry_order_side") or expected_entry).lower()
@@ -223,6 +262,17 @@ def _resolve_sides(row: Mapping[str, str | None]) -> tuple[PositionSide, str, st
     if entry_order_side != expected_entry or exit_order_side != expected_exit:
         raise ValueError("持仓方向与开平仓订单方向不一致")
     return position_side, entry_order_side, exit_order_side
+
+
+def _validate_versioned_identity(row: Mapping[str, str | None], status: TradeStatus) -> None:
+    for field_name in ("entry_intent_id", "entry_client_order_id", "entry_fill_id"):
+        _row_text(row, field_name)
+    exit_fields = ("exit_intent_id", "exit_client_order_id", "exit_fill_id")
+    exit_values = tuple(_row_optional_text(row, field_name) for field_name in exit_fields)
+    if status is TradeStatus.OPEN and any(value is not None for value in exit_values):
+        raise ValueError("open 交易不得包含退出身份")
+    if status is TradeStatus.CLOSED and any(value is None for value in exit_values):
+        raise ValueError("closed 交易必须包含完整退出身份")
 
 
 def _row_text(row: Mapping[str, str | None], field_name: str) -> str:

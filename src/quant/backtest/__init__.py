@@ -17,7 +17,8 @@ from quant.backtest.historical_feed import (
 from quant.backtest.records import BacktestRecordWriter, KlineRecord
 from quant.backtest.risk import RiskConfig
 from quant.backtest.runner import BacktestEngine, BacktestResult
-from quant.backtest.trades import TradeRecord, TradeStatus
+from quant.backtest.trades import TradeRecord
+from quant.core.trades import TradeStatus
 
 __all__ = [
     "BacktestConfig",

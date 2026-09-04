@@ -12,7 +12,7 @@ from typing import Protocol
 from quant.core.events import Bar, Tick
 from quant.core.intents import Intent
 from quant.core.orders import Fill, OrderUpdate
-from quant.core.portfolio import PortfolioSnapshot
+from quant.core.portfolio import AccountSnapshot
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +31,7 @@ class StrategyContext(Protocol):
         """当前 UTC 时间。"""
 
     @property
-    def portfolio(self) -> PortfolioSnapshot:
+    def portfolio(self) -> AccountSnapshot:
         """当前账户快照。"""
 
     def history(self, symbol: str, interval: str, bars: int) -> Sequence[Bar]:
@@ -42,6 +42,7 @@ class CtaStrategy(ABC):
     """CTA 策略的统一生命周期；策略只产生 Intent，不直接操作账户。"""
 
     name: str
+    version: str = "1"
     feature_columns: tuple[str, ...] = ()
 
     def on_init(self, ctx: StrategyContext) -> None:

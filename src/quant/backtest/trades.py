@@ -5,28 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum
 
 from quant.core._validation import decimal_value, require_non_blank, require_positive, require_utc
-from quant.core.intents import OrderSide
 from quant.core.orders import Fill, Order
+from quant.core.trades import TRADING_CONTRACT_SCHEMA_VERSION, PositionSide, TradeStatus
 
 
-class TradeStatus(StrEnum):
-    """交易记录的生命周期状态。"""
-
-    OPEN = "open"
-    CLOSED = "closed"
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class TradeRecord:
     """一笔入场交易及其可选的完整退出结果。"""
 
     trade_id: str
     symbol: str
     interval: str
-    direction: OrderSide
+    position_side: PositionSide
     status: TradeStatus
     entry_signal_bar_open_time: datetime
     entry_signal_bar_close_time: datetime
@@ -37,6 +29,10 @@ class TradeRecord:
     entry_reason: str
     stop_loss_price: Decimal
     take_profit_price: Decimal
+    entry_intent_id: str
+    entry_client_order_id: str
+    entry_broker_order_id: str
+    entry_fill_id: str
     exit_trigger_bar_open_time: datetime | None = None
     exit_time: datetime | None = None
     exit_price: Decimal | None = None
@@ -45,10 +41,28 @@ class TradeRecord:
     fill_assumption: str | None = None
     return_rate: Decimal | None = None
     holding_bars: int | None = None
+    exit_intent_id: str | None = None
+    exit_client_order_id: str | None = None
+    exit_broker_order_id: str | None = None
+    exit_fill_id: str | None = None
+    schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        for field_name in ("trade_id", "symbol", "interval", "entry_reason"):
+        if self.schema_version != TRADING_CONTRACT_SCHEMA_VERSION:
+            raise ValueError("TradeRecord schema_version 不受支持")
+        for field_name in (
+            "trade_id",
+            "symbol",
+            "interval",
+            "entry_reason",
+            "entry_intent_id",
+            "entry_client_order_id",
+            "entry_broker_order_id",
+            "entry_fill_id",
+        ):
             require_non_blank(getattr(self, field_name), field_name)
+        object.__setattr__(self, "position_side", PositionSide(self.position_side))
+        object.__setattr__(self, "status", TradeStatus(self.status))
         for field_name in (
             "entry_signal_bar_open_time",
             "entry_signal_bar_close_time",
@@ -68,10 +82,16 @@ class TradeRecord:
         require_positive(self.quantity, "quantity")
         require_positive(self.stop_loss_price, "stop_loss_price")
         require_positive(self.take_profit_price, "take_profit_price")
-        if self.stop_loss_price >= self.entry_price:
-            raise ValueError("stop_loss_price 必须低于 entry_price")
-        if self.take_profit_price <= self.entry_price:
-            raise ValueError("take_profit_price 必须高于 entry_price")
+        if self.position_side is PositionSide.LONG:
+            if self.stop_loss_price >= self.entry_price:
+                raise ValueError("long stop_loss_price 必须低于 entry_price")
+            if self.take_profit_price <= self.entry_price:
+                raise ValueError("long take_profit_price 必须高于 entry_price")
+        else:
+            if self.stop_loss_price <= self.entry_price:
+                raise ValueError("short stop_loss_price 必须高于 entry_price")
+            if self.take_profit_price >= self.entry_price:
+                raise ValueError("short take_profit_price 必须低于 entry_price")
         if self.status == TradeStatus.OPEN:
             if any(
                 value is not None
@@ -84,6 +104,10 @@ class TradeRecord:
                     self.fill_assumption,
                     self.return_rate,
                     self.holding_bars,
+                    self.exit_intent_id,
+                    self.exit_client_order_id,
+                    self.exit_broker_order_id,
+                    self.exit_fill_id,
                 )
             ):
                 raise ValueError("OPEN 交易不得包含退出结果")
@@ -99,6 +123,10 @@ class TradeRecord:
             self.fill_assumption,
             self.return_rate,
             self.holding_bars,
+            self.exit_intent_id,
+            self.exit_client_order_id,
+            self.exit_broker_order_id,
+            self.exit_fill_id,
         )
         if any(value is None for value in required_exit_values):
             raise ValueError("CLOSED 交易必须包含完整退出结果")

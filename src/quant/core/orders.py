@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from uuid import uuid4
 
 from quant.core._validation import (
     decimal_value,
@@ -16,6 +15,12 @@ from quant.core._validation import (
     require_utc,
 )
 from quant.core.intents import OrderSide
+from quant.core.trades import (
+    TRADING_CONTRACT_SCHEMA_VERSION,
+    PositionEffect,
+    PositionSide,
+    expected_order_side,
+)
 
 
 class OrderType(StrEnum):
@@ -28,26 +33,31 @@ class OrderType(StrEnum):
 class OrderStatus(StrEnum):
     """统一的内部订单状态。"""
 
-    NEW = "new"
+    CREATED = "created"
+    SUBMITTED = "submitted"
     ACCEPTED = "accepted"
     PARTIALLY_FILLED = "partially_filled"
     FILLED = "filled"
     REJECTED = "rejected"
-    CANCELLED = "cancelled"
+    CANCEL_PENDING = "cancel_pending"
+    CANCELED = "canceled"
     EXPIRED = "expired"
 
 
 TERMINAL_ORDER_STATUSES = frozenset(
-    {OrderStatus.FILLED, OrderStatus.REJECTED, OrderStatus.CANCELLED, OrderStatus.EXPIRED}
+    {OrderStatus.FILLED, OrderStatus.REJECTED, OrderStatus.CANCELED, OrderStatus.EXPIRED}
 )
 ALLOWED_ORDER_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
-    OrderStatus.NEW: frozenset({OrderStatus.ACCEPTED, OrderStatus.REJECTED, OrderStatus.CANCELLED}),
+    OrderStatus.CREATED: frozenset({OrderStatus.SUBMITTED}),
+    OrderStatus.SUBMITTED: frozenset(
+        {OrderStatus.ACCEPTED, OrderStatus.REJECTED, OrderStatus.EXPIRED}
+    ),
     OrderStatus.ACCEPTED: frozenset(
         {
             OrderStatus.PARTIALLY_FILLED,
             OrderStatus.FILLED,
             OrderStatus.REJECTED,
-            OrderStatus.CANCELLED,
+            OrderStatus.CANCEL_PENDING,
             OrderStatus.EXPIRED,
         }
     ),
@@ -55,14 +65,16 @@ ALLOWED_ORDER_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
         {
             OrderStatus.PARTIALLY_FILLED,
             OrderStatus.FILLED,
-            OrderStatus.REJECTED,
-            OrderStatus.CANCELLED,
+            OrderStatus.CANCEL_PENDING,
             OrderStatus.EXPIRED,
         }
     ),
+    OrderStatus.CANCEL_PENDING: frozenset(
+        {OrderStatus.CANCELED, OrderStatus.PARTIALLY_FILLED, OrderStatus.FILLED}
+    ),
     OrderStatus.FILLED: frozenset(),
     OrderStatus.REJECTED: frozenset(),
-    OrderStatus.CANCELLED: frozenset(),
+    OrderStatus.CANCELED: frozenset(),
     OrderStatus.EXPIRED: frozenset(),
 }
 
@@ -78,14 +90,16 @@ class Order:
     """提交至 Gateway 的内部订单。"""
 
     intent_id: str
+    client_order_id: str
     symbol: str
     side: OrderSide
+    position_side: PositionSide
+    position_effect: PositionEffect
     quantity: Decimal
-    submitted_at: datetime
+    created_at: datetime
     order_type: OrderType = OrderType.MARKET
-    client_order_id: str = ""
     broker_order_id: str | None = None
-    status: OrderStatus = OrderStatus.NEW
+    status: OrderStatus = OrderStatus.CREATED
     filled_quantity: Decimal = Decimal("0")
     source_bar_open_time: datetime | None = None
     source_bar_close_time: datetime | None = None
@@ -94,11 +108,14 @@ class Order:
     trade_id: str | None = None
     stop_loss_pct: Decimal | None = None
     take_profit_pct: Decimal | None = None
+    schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        if self.schema_version != TRADING_CONTRACT_SCHEMA_VERSION:
+            raise ValueError("Order schema_version 不受支持")
         require_non_blank(self.intent_id, "intent_id")
         require_non_blank(self.symbol, "symbol")
-        require_utc(self.submitted_at, "submitted_at")
+        require_utc(self.created_at, "created_at")
         if self.source_bar_open_time is not None:
             require_utc(self.source_bar_open_time, "source_bar_open_time")
         if self.source_bar_close_time is not None:
@@ -110,9 +127,13 @@ class Order:
             raise ValueError("source_interval 不得为空")
         if self.trade_id is not None:
             require_non_blank(self.trade_id, "trade_id")
-        if not self.client_order_id:
-            object.__setattr__(self, "client_order_id", uuid4().hex)
         require_non_blank(self.client_order_id, "client_order_id")
+        object.__setattr__(self, "side", OrderSide(self.side))
+        object.__setattr__(self, "position_side", PositionSide(self.position_side))
+        object.__setattr__(self, "position_effect", PositionEffect(self.position_effect))
+        object.__setattr__(self, "status", OrderStatus(self.status))
+        if self.side.value != expected_order_side(self.position_side, self.position_effect):
+            raise ValueError("持仓方向、开平仓语义与订单方向不一致")
         for field_name in ("quantity", "filled_quantity"):
             converted = decimal_value(getattr(self, field_name), field_name)
             object.__setattr__(self, field_name, converted)
@@ -142,9 +163,13 @@ class OrderUpdate:
     broker_order_id: str | None = None
     filled_quantity: Decimal = Decimal("0")
     reason: str | None = None
+    schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        if self.schema_version != TRADING_CONTRACT_SCHEMA_VERSION:
+            raise ValueError("OrderUpdate schema_version 不受支持")
         require_non_blank(self.client_order_id, "client_order_id")
+        object.__setattr__(self, "status", OrderStatus(self.status))
         require_utc(self.updated_at, "updated_at")
         converted = decimal_value(self.filled_quantity, "filled_quantity")
         object.__setattr__(self, "filled_quantity", converted)
@@ -155,24 +180,36 @@ class OrderUpdate:
 class Fill:
     """一笔已发生的成交。"""
 
+    intent_id: str
     client_order_id: str
     symbol: str
     side: OrderSide
+    position_side: PositionSide
+    position_effect: PositionEffect
     quantity: Decimal
     price: Decimal
     fee: Decimal
     filled_at: datetime
-    fill_id: str = ""
-    broker_order_id: str | None = None
+    fill_id: str
+    broker_order_id: str
+    trade_id: str | None = None
     reference_price: Decimal | None = None
+    schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        for field_name in ("client_order_id", "symbol"):
+        if self.schema_version != TRADING_CONTRACT_SCHEMA_VERSION:
+            raise ValueError("Fill schema_version 不受支持")
+        for field_name in ("intent_id", "client_order_id", "fill_id", "symbol"):
             require_non_blank(getattr(self, field_name), field_name)
+        require_non_blank(self.broker_order_id, "broker_order_id")
+        object.__setattr__(self, "side", OrderSide(self.side))
+        object.__setattr__(self, "position_side", PositionSide(self.position_side))
+        object.__setattr__(self, "position_effect", PositionEffect(self.position_effect))
         require_utc(self.filled_at, "filled_at")
-        if not self.fill_id:
-            object.__setattr__(self, "fill_id", uuid4().hex)
-        require_non_blank(self.fill_id, "fill_id")
+        if self.side.value != expected_order_side(self.position_side, self.position_effect):
+            raise ValueError("持仓方向、开平仓语义与成交方向不一致")
+        if self.trade_id is not None:
+            require_non_blank(self.trade_id, "trade_id")
         for field_name in ("quantity", "price", "fee"):
             converted = decimal_value(getattr(self, field_name), field_name)
             object.__setattr__(self, field_name, converted)
@@ -190,8 +227,8 @@ def apply_order_update(order: Order, update: OrderUpdate) -> Order:
     if order.client_order_id != update.client_order_id:
         raise ValueError("订单与更新的 client_order_id 不一致")
     validate_order_transition(order.status, update.status)
-    if update.updated_at < order.submitted_at:
-        raise ValueError("订单更新不得早于订单提交时间")
+    if update.updated_at < order.created_at:
+        raise ValueError("订单更新不得早于订单创建时间")
     if update.filled_quantity < order.filled_quantity or update.filled_quantity > order.quantity:
         raise ValueError("订单更新的 filled_quantity 非法")
     if update.status == OrderStatus.FILLED and update.filled_quantity != order.quantity:

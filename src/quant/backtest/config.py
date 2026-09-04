@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -65,11 +66,14 @@ class BacktestConfig:
 class BacktestDataSelection:
     """一轮单标的、单周期回测的数据范围。"""
 
-    root: Path
     symbol: str
     interval: str
     start: datetime
     end: datetime
+    root: Path | None = None
+    data_root: Path | None = None
+    dataset_id: str | None = None
+    warmup_bars: int = 0
 
     def __post_init__(self) -> None:
         require_non_blank(self.symbol, "symbol")
@@ -80,6 +84,22 @@ class BacktestDataSelection:
             raise ValueError("end 必须为 UTC 时间")
         if self.end < self.start:
             raise ValueError("end 不得早于 start")
+        if isinstance(self.warmup_bars, bool) or self.warmup_bars < 0:
+            raise ValueError("warmup_bars 必须是非负整数")
+        legacy = self.root is not None
+        formal = self.data_root is not None or self.dataset_id is not None
+        if legacy == formal:
+            raise ValueError("数据选择必须且只能使用 legacy root 或 dataset_id")
+        if formal:
+            if self.data_root is None or self.dataset_id is None:
+                raise ValueError("正式数据选择必须同时提供 data_root 和 dataset_id")
+            if re.fullmatch(r"sha256:[0-9a-f]{64}", self.dataset_id) is None:
+                raise ValueError("dataset_id 必须是 sha256:<64位小写十六进制>")
+
+    @property
+    def is_dataset_bound(self) -> bool:
+        """Whether this selection is bound to an immutable Dataset Manifest."""
+        return self.dataset_id is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,13 +174,39 @@ class BacktestJobConfig:
             execution = payload["execution"]
             output = payload["output"]
             project_root = path.parent.parent
-            selection = BacktestDataSelection(
-                root=_resolve_project_path(project_root, data["root"]),
-                symbol=str(data["symbol"]).upper(),
-                interval=str(data["interval"]),
-                start=_parse_utc_minute(data["start"], "data.start"),
-                end=_parse_utc_minute(data["end"], "data.end"),
-            )
+            symbol = str(data["symbol"]).upper()
+            interval = str(data["interval"])
+            start = _parse_utc_minute(data["start"], "data.start")
+            end = _parse_utc_minute(data["end"], "data.end")
+            warmup_bars = data.get("warmup_bars", 0)
+            if isinstance(warmup_bars, bool) or not isinstance(warmup_bars, int):
+                raise ValueError("data.warmup_bars 必须是整数")
+            source = data.get("source")
+            if source not in {None, "legacy", "dataset"}:
+                raise ValueError("data.source 必须是 legacy 或 dataset")
+            if source == "dataset" and "dataset_id" not in data:
+                raise ValueError("dataset 数据源必须提供 dataset_id")
+            if source == "legacy" and "dataset_id" in data:
+                raise ValueError("legacy 数据源不得提供 dataset_id")
+            if "dataset_id" in data:
+                selection = BacktestDataSelection(
+                    symbol=symbol,
+                    interval=interval,
+                    start=start,
+                    end=end,
+                    warmup_bars=warmup_bars,
+                    data_root=_resolve_project_path(project_root, data["data_root"]),
+                    dataset_id=str(data["dataset_id"]),
+                )
+            else:
+                selection = BacktestDataSelection(
+                    symbol=symbol,
+                    interval=interval,
+                    start=start,
+                    end=end,
+                    warmup_bars=warmup_bars,
+                    root=_resolve_project_path(project_root, data["root"]),
+                )
             resolved_instrument = instrument or _instrument_from_payload(payload.get("instrument"))
             backtest_config = BacktestConfig.from_risk_json(
                 initial_cash=execution["initial_cash"],

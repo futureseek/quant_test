@@ -27,6 +27,7 @@ class KlineRecord:
     event_sequence: int
     bar: Bar
     features: Mapping[str, Decimal | None]
+    is_warmup: bool = False
 
 
 class BacktestRecordWriter:
@@ -76,6 +77,7 @@ class BacktestRecordWriter:
     ) -> None:
         fields = [
             "event_sequence",
+            "is_warmup",
             "symbol",
             "interval",
             "bar_open_time",
@@ -92,6 +94,7 @@ class BacktestRecordWriter:
             bar = record.bar
             row: dict[str, object] = {
                 "event_sequence": record.event_sequence,
+                "is_warmup": record.is_warmup,
                 "symbol": bar.symbol,
                 "interval": bar.interval,
                 "bar_open_time": _timestamp(bar.open_time),

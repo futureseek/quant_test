@@ -29,7 +29,11 @@ def run_backtest(config_path: Path) -> dict[str, Path]:
     if job.execution.instrument.symbol != job.data.symbol:
         raise ValueError("instrument.symbol 必须与 data.symbol 一致")
     strategy = create_strategy(job.strategy_name, job.strategy_parameters)
-    feed = HistoricalFeed.from_selection(job.data)
+    feed = (
+        HistoricalFeed.from_dataset(job.data)
+        if job.data.is_dataset_bound
+        else HistoricalFeed.from_selection(job.data)
+    )
     result = BacktestEngine(feed, strategy, job.execution).run()
     writer = BacktestRecordWriter()
     paths = writer.write(
@@ -41,12 +45,16 @@ def run_backtest(config_path: Path) -> dict[str, Path]:
     )
     paths["run_manifest"] = writer.write_run_manifest(
         job.output,
-        _run_manifest(job, config_path),
+        _run_manifest(job, config_path, feed),
     )
     return paths
 
 
-def _run_manifest(job: BacktestJobConfig, config_path: Path) -> dict[str, object]:
+def _run_manifest(
+    job: BacktestJobConfig,
+    config_path: Path,
+    feed: HistoricalFeed,
+) -> dict[str, object]:
     """为回测输出生成供后续绩效更新使用的输入快照。"""
     instrument = job.execution.instrument
     if instrument is None:  # run_backtest 已保证，仅为类型完备。
@@ -56,12 +64,7 @@ def _run_manifest(job: BacktestJobConfig, config_path: Path) -> dict[str, object
         "artifact_type": "backtest_run",
         "created_at": _timestamp(datetime.now(UTC)),
         "run_id": job.output.run_id,
-        "data": {
-            "symbol": job.data.symbol,
-            "interval": job.data.interval,
-            "start": _timestamp(job.data.start),
-            "end": _timestamp(job.data.end),
-        },
+        "data": _data_manifest(job, feed),
         "instrument": {
             "symbol": instrument.symbol,
             "base_currency": instrument.base_currency,
@@ -90,6 +93,53 @@ def _run_manifest(job: BacktestJobConfig, config_path: Path) -> dict[str, object
             "backtest_config_sha256": _file_sha256(config_path),
         },
     }
+
+
+def _data_manifest(job: BacktestJobConfig, feed: HistoricalFeed) -> dict[str, object]:
+    data: dict[str, object] = {
+        "source": "dataset" if feed.provenance is not None else "legacy",
+        "symbol": job.data.symbol,
+        "interval": job.data.interval,
+        "start": _timestamp(job.data.start),
+        "end": _timestamp(job.data.end),
+        "warmup_bars": feed.warmup_bars,
+    }
+    provenance = feed.provenance
+    if provenance is None:
+        data["root"] = str(job.data.root)
+        return data
+    data.update(
+        {
+            "dataset_id": provenance.dataset_id,
+            "manifest_path": provenance.manifest_path,
+            "manifest_sha256": provenance.manifest_sha256,
+            "universe_id": provenance.universe_id,
+            "quality_report": {
+                "path": provenance.quality_report_path,
+                "sha256": provenance.quality_report_sha256,
+                "status": "PASSED",
+            },
+            "coverage": {
+                "start": provenance.coverage_start,
+                "end": provenance.coverage_end,
+            },
+            "loaded_start": _timestamp(provenance.loaded_start),
+            "loaded_end": _timestamp(provenance.loaded_end),
+            "loaded_row_count": provenance.row_count,
+            "derived_partitions": [
+                {
+                    "data_type": item.data_type,
+                    "path": item.path,
+                    "sha256": item.sha256,
+                    "aggregation_path": item.aggregation_path,
+                    "aggregation_sha256": item.aggregation_sha256,
+                    "row_count": item.row_count,
+                }
+                for item in provenance.derived_partitions
+            ],
+        }
+    )
+    return data
 
 
 def _timestamp(value: datetime) -> str:

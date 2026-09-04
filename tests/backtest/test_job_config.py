@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import polars as pl
+import pytest
 
 from quant.backtest import BacktestJobConfig, HistoricalFeed
 
@@ -79,6 +80,47 @@ def test_feed_selection_filters_dates_and_removes_overlapping_partitions(tmp_pat
     bars = tuple(feed)
     assert len(bars) == 2
     assert [bar.open_time for bar in bars] == [second, third]
+
+
+def test_job_config_loads_dataset_id_and_warmup(tmp_path: Path) -> None:
+    payload = json.loads(Path("configs/backtest.json").read_text(encoding="utf-8"))
+    payload["data"] = {
+        "data_root": str(tmp_path / "data"),
+        "dataset_id": "sha256:" + "a" * 64,
+        "symbol": "BTCUSDT",
+        "interval": "5m",
+        "start": "202607010100",
+        "end": "202607020000",
+        "warmup_bars": 12,
+    }
+    payload["risk_config_path"] = str(Path("configs/risk.json").resolve())
+    path = tmp_path / "backtest.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    job = BacktestJobConfig.from_json(path)
+
+    assert job.data.is_dataset_bound
+    assert job.data.dataset_id == "sha256:" + "a" * 64
+    assert job.data.warmup_bars == 12
+    assert job.data.root is None
+
+
+def test_job_config_rejects_invalid_dataset_id(tmp_path: Path) -> None:
+    payload = json.loads(Path("configs/backtest.json").read_text(encoding="utf-8"))
+    payload["data"] = {
+        "data_root": "data",
+        "dataset_id": "latest",
+        "symbol": "BTCUSDT",
+        "interval": "5m",
+        "start": "202607010100",
+        "end": "202607020000",
+    }
+    payload["risk_config_path"] = str(Path("configs/risk.json").resolve())
+    path = tmp_path / "backtest.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="回测任务配置字段缺失或无效"):
+        BacktestJobConfig.from_json(path)
 
 
 def _write_klines(path: Path, timestamps: tuple[datetime, ...]) -> None:

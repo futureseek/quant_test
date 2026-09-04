@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "data": {
+    "source": "legacy",
     "root": "data/raw",
     "symbol": "BTCUSDT",
     "interval": "5m",

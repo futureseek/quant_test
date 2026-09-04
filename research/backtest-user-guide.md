@@ -5,7 +5,7 @@
 ## 1. 前置条件
 
 - 已安装项目依赖，推荐使用项目虚拟环境：`.venv\\Scripts\\python.exe`。
-- 已有经过质量校验的历史 K 线，目录格式为 `data/raw/{SYMBOL}/{interval}/YYYY/MM[/DD]/klines.parquet`。
+- legacy 现货回测使用 `data/raw/{SYMBOL}/{interval}/YYYY/MM[/DD]/klines.parquet`；正式数据回放使用已发布的 `dataset_id`。
 - 回测标的、周期、合约规则与数据一致；当前配置使用 `BTCUSDT` 现货、`5m` 周期。
 
 ## 2. 配置回测任务
@@ -15,6 +15,7 @@
 ```json
 {
   "data": {
+    "source": "legacy",
     "root": "data/raw",
     "symbol": "BTCUSDT",
     "interval": "5m",
@@ -39,6 +40,25 @@
   }
 }
 ```
+
+正式 Dataset Feed 不扫描目录，配置为：
+
+```json
+{
+  "data": {
+    "source": "dataset",
+    "data_root": "data",
+    "dataset_id": "sha256:570cfbc9cb54946eb62a3361ed3eb631a9a3ac98f10aac9a94205920e4f0b1e8",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "start": "202607200000",
+    "end": "202607312355",
+    "warmup_bars": 60
+  }
+}
+```
+
+启动时会独立验证 Manifest、质量报告、原始分区和 DATA-007 派生分区哈希。预热 Bar 会更新历史窗口和特征，但其交易意图不会进入订单流程。
 
 ### 时间格式与边界
 
@@ -76,10 +96,10 @@
 
 | 文件 | 粒度 | 用途 |
 | --- | --- | --- |
-| `{symbol}_{interval}_Kline.csv` | 每次 `on_bar` 一行 | 记录推送给策略的 OHLCV、K 线时间和特征快照。特征列以 `feature__` 开头。 |
+| `{symbol}_{interval}_Kline.csv` | 每次 `on_bar` 一行 | 记录 OHLCV、K 线时间、`is_warmup` 和特征快照。特征列以 `feature__` 开头。 |
 | `traderecord.csv` | 每笔入场交易一行 | 记录入场信号、实际入场价、数量、止损/止盈价和退出结果。退出后回填同一行；回测结束仍持仓时 `status=open`，退出和收益字段为空。 |
 | `orderrecord.csv` | 每次订单状态变化一行 | 记录入场、止损、止盈订单的 accepted、filled、rejected 或 expired 状态；用 `trade_id` 与交易记录关联。 |
-| `run_manifest.json` | 每轮运行一份 | 固化本轮数据范围、标的、合约、策略参数、成本、风控配置哈希和回测配置哈希；后续绩效更新只读取该快照，不读取可能已被修改的 `backtest.json`。 |
+| `run_manifest.json` | 每轮运行一份 | 固化数据范围、`dataset_id`、Manifest/质量报告/派生分区哈希、预热范围、策略参数和配置哈希；后续绩效更新不读取可能已修改的配置。 |
 
 建议每次回测至少检查：
 
@@ -105,5 +125,6 @@
 ## 6. 当前边界
 
 - 仅支持单标的、单周期、已闭合 Bar、现货 cash-only 与全额市场单模拟。
+- Dataset Feed 已对齐成交价、标记价格、资金费率和合约规则；当前现货执行内核只消费成交价，永续记账与资金费结算由 `TRADE-001` 后续接入。
 - 不支持部分成交、盘口冲击、限价单、杠杆、空头、资金费率和真实交易所下单。
 - 回测输出是交易执行事实；交易级绩效由独立 performance 模块生成 Parquet。可视化仅读取 Parquet，不重复实现计算。

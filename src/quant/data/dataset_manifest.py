@@ -105,6 +105,14 @@ class DatasetVerificationResult:
     warning_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedDataset:
+    """A fully verified manifest together with its independent verification result."""
+
+    manifest: DatasetManifest
+    verification: DatasetVerificationResult
+
+
 def publish_usdm_dataset(
     *,
     data_root: Path,
@@ -249,6 +257,12 @@ def verify_dataset(*, data_root: Path, dataset_id: str) -> DatasetVerificationRe
         sum(partition.row_count for partition in manifest.partitions),
         manifest.quality_report.warning_count,
     )
+
+
+def load_verified_dataset(*, data_root: Path, dataset_id: str) -> VerifiedDataset:
+    """Verify every bound artifact, then return the typed immutable manifest."""
+    verification = verify_dataset(data_root=data_root, dataset_id=dataset_id)
+    return VerifiedDataset(_read_manifest(verification.manifest_path), verification)
 
 
 def resolve_dataset_alias(*, data_root: Path, alias: str) -> str:

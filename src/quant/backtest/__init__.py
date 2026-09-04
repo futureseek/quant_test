@@ -6,7 +6,14 @@ from quant.backtest.config import (
     BacktestJobConfig,
     BacktestOutputConfig,
 )
-from quant.backtest.historical_feed import HistoricalFeed
+from quant.backtest.historical_feed import (
+    AlignedMarketData,
+    DatasetFeedProvenance,
+    DerivedPartitionReference,
+    FundingRateEvent,
+    HistoricalFeed,
+    InstrumentRulesSnapshot,
+)
 from quant.backtest.records import BacktestRecordWriter, KlineRecord
 from quant.backtest.risk import RiskConfig
 from quant.backtest.runner import BacktestEngine, BacktestResult
@@ -22,6 +29,11 @@ __all__ = [
     "KlineRecord",
     "BacktestJobConfig",
     "BacktestOutputConfig",
+    "AlignedMarketData",
+    "DatasetFeedProvenance",
+    "DerivedPartitionReference",
+    "FundingRateEvent",
+    "InstrumentRulesSnapshot",
     "RiskConfig",
     "TradeRecord",
     "TradeStatus",

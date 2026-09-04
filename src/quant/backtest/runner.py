@@ -189,6 +189,7 @@ class BacktestEngine:
         self._strategy.on_start(context)
 
         for bar_sequence, bar in enumerate(self._feed, start=1):
+            is_warmup = self._feed.is_warmup_sequence(bar_sequence)
             last_bar = bar
             active_trade, trade_sequence = self._process_pending_orders(
                 bar,
@@ -242,18 +243,20 @@ class BacktestEngine:
                     event_sequence=len(kline_records) + 1,
                     bar=bar,
                     features=features,
+                    is_warmup=is_warmup,
                 )
             )
-            order_sequence = self._accept_intents(
-                intents,
-                bar,
-                context,
-                orders,
-                order_updates,
-                pending_order_indexes,
-                order_sequence,
-                active_trade,
-            )
+            if not is_warmup:
+                order_sequence = self._accept_intents(
+                    intents,
+                    bar,
+                    context,
+                    orders,
+                    order_updates,
+                    pending_order_indexes,
+                    order_sequence,
+                    active_trade,
+                )
             close_snapshot = portfolio.snapshot(
                 bar.close_time,
                 prices,

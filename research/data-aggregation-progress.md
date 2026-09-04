@@ -1,6 +1,6 @@
 # DATA-007 确定性聚合进度归档
 
-**状态：** `IN_PROGRESS`
+**状态：** `DONE`
 
 **归档日期：** 2026-08-29
 
@@ -33,15 +33,25 @@ BTCUSDT 2026-07 已从该固定 1m Dataset 原子重建：
 
 每个周期包含 31 个日分区；每个分区同时包含 `data.parquet` 和 `aggregation.json`。
 
-## 尚未完成的验收
+## 真实原生 5m 验收
 
-BTCUSDT 2026-07 的 Binance 原生 5m 归档尚未成功取得，因此还没有完成本地 5m 与官方原生 5m 的真实逐字段零差异证明。
+2026-08-29 已成功取得 BTCUSDT 2026-07 的 Binance 原生 5m 月归档，并通过官方 CHECKSUM 和归档结构校验：
 
-2026-08-29 已依次尝试官方归档主域、公共数据 S3 后端和 Futures REST 备用域，三条链路均在 TLS/接收阶段由远端重置。受控下载器未发布半成品，也未生成虚假的通过报告。
+```text
+sha256:ec750f7aa69c8f842fa1464a90ad4aa92452cfa767df9e8d70dc484e466c8fc3
+```
 
-## 恢复入口
+本地 31 个日分区共 8,928 根成交价 5m Bar，与 Binance 原生 5m 全月逐字段比较结果为 `0 differences`。差异报告仅包含表头：
 
-网络恢复后执行：
+```text
+data/metadata/quality/binance/usdm/BTCUSDT/2026/07/native-5m-differences.csv
+```
+
+DATA-007 定向测试共 15 项通过；全量工程质量门禁共 122 项测试通过，Ruff lint、Ruff 格式检查、strict mypy 和 Git 差异格式检查全部通过。人工复核确认真实产物、首尾日分区、官方归档校验文件和零差异报告均已发布，DATA-007 验收完成。
+
+## 复验入口
+
+需要重新下载或独立复验时执行：
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\download_binance_usdm_native_5m.py `
@@ -54,4 +64,4 @@ BTCUSDT 2026-07 的 Binance 原生 5m 归档尚未成功取得，因此还没有
   --report data\metadata\quality\binance\usdm\BTCUSDT\2026\07\native-5m-differences.csv
 ```
 
-只有差异数为 0、全量质量门禁通过并完成人工审阅后，才能将 DATA-007 改为 `DONE`。
+命令应输出 `comparison differences: 0`，且全量质量门禁必须继续通过。

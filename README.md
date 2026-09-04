@@ -56,7 +56,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 | [USDⓈ-M 标准数据转换](research/standard-data-normalization.md) | DATA-003 已实现的 UTC、Decimal(38,18)、日分区和安全写入 |
 | [USDⓈ-M 数据质量校验](research/data-quality-validation.md) | DATA-004 已实现的阻断规则、警告和结构化质量报告 |
 | [Dataset Manifest 与原子发布](research/dataset-manifest-publication.md) | DATA-005 已实现的内容哈希身份、alias 和独立复核 |
-| [DATA-007 聚合进度](research/data-aggregation-progress.md) | 多周期聚合、真实产物及原生 5m 待验收项 |
+| [DATA-007 聚合归档](research/data-aggregation-progress.md) | 多周期聚合、真实产物及原生 5m 零差异验收 |
 | [策略与交易平台规划](research/strategy-trading-platform-roadmap.md) | 策略、订单、账本、风控、执行、恢复和实盘准备 |
 | [绩效与研究平台规划](research/performance-research-platform-roadmap.md) | 指标产物、实验、比较、归因、报告和复盘 |
 | [Streamlit 投研控制台规划](research/visualization-platform-roadmap.md) | 展示页面、任务模型、控制流程和模拟盘监控 |
@@ -88,8 +88,8 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 4. `DATA-003` 原始字符串到 Decimal 标准事实已完成；
 5. `DATA-004` 核心数据质量检查与发布阻断已完成；
 6. `DATA-005` 内容哈希 Dataset Manifest 与原子发布机制已完成；
-7. 已完成 `DATA-006`：BTCUSDT 2026-07 首个真实 verified 数据集；当前执行 `DATA-007`（聚合器已实现，原生 5m 对照待完成）；
-8. 完成 `DATA-006`～`DATA-008` 的数据最小闭环后，进入永续交易闭环；
+7. 已完成 `DATA-006`～`DATA-008`：BTCUSDT 2026-07 verified 数据集、确定性多周期聚合、原生 5m 零差异对照，以及按 `dataset_id` 绑定的历史 Feed 和预热；
+8. 数据最小闭环已完成，当前从 `TRADE-001` 开始进入永续交易闭环；
 9. 再推进 Streamlit 控制、账户级绩效、正式策略研究和实时模拟盘。
 
 每个阶段以验收条件为准，不因代码完成或日期到达自动升级。

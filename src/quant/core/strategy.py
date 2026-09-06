@@ -52,8 +52,28 @@ class CtaStrategy(ABC):
         """行情开始派发前的回调。"""
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> BarDecision | list[Intent]:
-        """闭合 K 线回调；首版策略应重写此方法。"""
-        return BarDecision()
+        """按退出、特征、入场顺序处理一根闭合 K 线。"""
+        exit_intents = tuple(self.check_exit(ctx, bar))
+        features = dict(self.calculate_features(ctx, bar))
+        entry_intents = tuple(self.check_entry(ctx, bar, features))
+        return BarDecision(intents=exit_intents + entry_intents, features=features)
+
+    def check_exit(self, ctx: StrategyContext, bar: Bar) -> Sequence[Intent]:
+        """检查已有持仓的策略退出；默认不产生退出意图。"""
+        return ()
+
+    def calculate_features(self, ctx: StrategyContext, bar: Bar) -> Mapping[str, Decimal | None]:
+        """计算当前 Bar 的特征快照；默认没有特征。"""
+        return {}
+
+    def check_entry(
+        self,
+        ctx: StrategyContext,
+        bar: Bar,
+        features: Mapping[str, Decimal | None],
+    ) -> Sequence[Intent]:
+        """根据当前 Bar 特征产生进入意图；默认不产生进入意图。"""
+        return ()
 
     def on_tick(self, ctx: StrategyContext, tick: Tick) -> BarDecision | list[Intent]:
         """真实 Tick 回调；第一阶段保留接口但不派发。"""

@@ -170,3 +170,26 @@
 - 新增 long/short 四种开平仓方向、永续 InstrumentSpec、Decimal/UTC、Trade/AccountSnapshot、完整状态机、重复 Intent、确定性身份、新旧绩效记录边界等测试；全量 147 项测试通过，Ruff、格式检查和 strict mypy 通过。
 
 下一步：执行 `TRADE-002`，将策略模板重构为固定的 `check_exit()` / `check_entry()` 生命周期。
+
+20260906
+
+- 完成 `TRADE-002` 策略模板重构：`CtaStrategy.on_bar()` 固定执行退出检查、特征计算和入场判断，三个阶段均可独立重写。
+- 同一 Bar 的退出与入场 Intent 可以同时产生，返回顺序固定为退出在前；策略层不决定执行层的成交、延迟或拒绝。
+- `MovingAverageCrossStrategy` 已迁移到特征计算与入场判断模板，保留原有特征、金叉入场和保护参数行为。
+- 新增生命周期顺序及并存 Intent 测试；全量 148 项测试通过，Ruff、格式检查、strict mypy 和 `git diff --check` 通过。
+
+下一步：执行 `TRADE-003`，实现 USDⓈ-M 单向逐仓账本。
+
+20260906
+
+- `TRADE-003` 已开始：新增最小 `quant.core.Ledger`，支持 USDT 现金、long/short 单向持仓、开平仓成交记账、手续费、平均入场价、已实现/未实现损益、逐仓保证金、名义敞口和标记价格账户快照。
+- `AccountSnapshot` 增加 `margin_used`、`available_margin` 和 `notional_exposure`；重复 Fill 幂等处理，缺少标记价格、错误方向、空仓平仓和超量平仓明确失败。
+- 新增 3 项账本测试；全量 151 项测试通过，Ruff、格式检查、strict mypy 和 `git diff --check` 通过。
+- 永续回测 Runner 已按 `InstrumentSpec.market_type=PERPETUAL` 切换到 `Ledger`；现货 `_CashPortfolio` 仅作为显式 legacy 现货回归路径保留，不再承担永续账本职责。TRADE-003 完成；暂不实现 TRADE-004 成交器和 TRADE-005 资金费率。
+
+- 完成 `TRADE-004`：新增轻量 `ExecutionAlgorithm` 抽象、`ExecutionDecision` 和唯一实现 `ImmediateMarketExecution`；策略通过 Intent 的稳定算法名称选择，运行时工厂负责实例化，未知算法明确失败。
+- 对价下单算法负责创建后首个有效行情时点、参考价、方向不利滑点、价格/数量精度、最小名义金额和 taker 手续费；`SimBrokerGateway` 只生成确定性 Fill 并保证相同订单幂等。
+- 永续回测已覆盖 long 开/平与 short 开/平四种方向，short 保护止损止盈和收益方向接入统一 Ledger；订单记录新增 `execution_algorithm` 审计字段。
+- 全量 158 项测试通过，Ruff、格式检查、strict mypy 和 `git diff --check` 通过。
+
+下一步：执行 `TRADE-005`，实现资金费率和账户快照流水。

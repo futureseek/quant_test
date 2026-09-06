@@ -161,6 +161,19 @@ class PreTradeRiskManager:
                 self._instrument.validate_notional(fill.quantity, fill.price)
             except ValueError as error:
                 return RiskDecision(RiskDecisionStatus.REJECTED, f"instrument_rule:{error}")
+        if self._instrument is not None and self._instrument.market_type is MarketType.PERPETUAL:
+            if order.position_effect.value == "close":
+                if current_quantity < fill.quantity:
+                    return RiskDecision(RiskDecisionStatus.REJECTED, "insufficient_position")
+                return RiskDecision(RiskDecisionStatus.APPROVED)
+            total_cost = notional + fill.fee
+            if cash < total_cost:
+                return RiskDecision(RiskDecisionStatus.REJECTED, "insufficient_margin")
+            if current_equity > 0 and fill.quantity * fill.price > (
+                current_equity * limits.max_position_fraction
+            ):
+                return RiskDecision(RiskDecisionStatus.REJECTED, "max_position_fraction")
+            return RiskDecision(RiskDecisionStatus.APPROVED)
         if order.side.value == "buy":
             total_cost = notional + fill.fee
             if cash < total_cost:

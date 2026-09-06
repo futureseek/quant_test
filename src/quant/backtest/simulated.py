@@ -1,30 +1,33 @@
-"""第一阶段的确定性市价成交模拟。"""
+"""确定性模拟 Broker Gateway。"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import Decimal
 
 from quant.backtest.config import BacktestConfig
-from quant.core._validation import quantize_decimal
+from quant.backtest.execution import ExecutionAlgorithm, create_execution_algorithm
 from quant.core.events import Bar
-from quant.core.intents import OrderSide
 from quant.core.orders import Fill, Order
 
 
 @dataclass(slots=True)
 class SimBrokerGateway:
-    """以未来 Bar 开盘价和明确成本假设全额成交市价订单。"""
+    """使用订单指定的下单算法生成确定性全额成交。"""
 
     config: BacktestConfig
     _fill_sequence: int = 0
+    _algorithms: dict[str, ExecutionAlgorithm] = field(default_factory=dict)
+    _filled_orders: dict[str, tuple[Order, Fill]] = field(default_factory=dict)
 
     def fill_market_order(self, order: Order, bar: Bar) -> Fill:
-        """在指定 Bar 开盘时产生一笔确定性全额成交。"""
+        """在订单创建后的首个有效 Bar 开盘执行。"""
         if order.symbol != bar.symbol:
             raise ValueError("订单标的必须与成交 Bar 一致")
-        return self._fill_at_reference_price(order, bar.open_time, bar.open)
+        if bar.open_time < order.created_at:
+            raise ValueError("成交时点不得早于订单创建时间")
+        return self._fill(order, bar.open_time, bar.open)
 
     def fill_protective_exit(
         self,
@@ -32,29 +35,29 @@ class SimBrokerGateway:
         bar: Bar,
         reference_price: Decimal,
     ) -> Fill:
-        """按触发价或跳空开盘价模拟保护性卖出成交。"""
-        if order.side != OrderSide.SELL:
-            raise ValueError("保护性退出仅支持卖出订单")
+        """按当时可见的触发价或跳空开盘价执行保护退出。"""
         if order.symbol != bar.symbol:
             raise ValueError("订单标的必须与成交 Bar 一致")
-        return self._fill_at_reference_price(order, bar.open_time, reference_price)
+        return self._fill(order, bar.open_time, reference_price)
 
-    def _fill_at_reference_price(
-        self,
-        order: Order,
-        filled_at: datetime,
-        reference_price: Decimal,
-    ) -> Fill:
-        self._fill_sequence += 1
-        slippage_rate = self.config.slippage_bps / Decimal("10000")
-        price_multiplier = Decimal("1") + slippage_rate
-        if order.side != OrderSide.BUY:
-            price_multiplier = Decimal("1") - slippage_rate
-        execution_price = self._align_execution_price(
-            reference_price * price_multiplier, order.side
+    def _fill(self, order: Order, executable_at: datetime, reference_price: Decimal) -> Fill:
+        cached = self._filled_orders.get(order.client_order_id)
+        if cached is not None:
+            cached_order, fill = cached
+            if cached_order != order:
+                raise ValueError("client_order_id 对应的订单内容冲突")
+            return fill
+        algorithm = self._algorithms.get(order.execution_algorithm)
+        if algorithm is None:
+            algorithm = create_execution_algorithm(order.execution_algorithm, self.config)
+            self._algorithms[order.execution_algorithm] = algorithm
+        decision = algorithm.resolve(
+            order,
+            executable_at=executable_at,
+            reference_price=reference_price,
         )
-        fee = quantize_decimal(order.quantity * execution_price * self.config.taker_fee_rate)
-        return Fill(
+        self._fill_sequence += 1
+        fill = Fill(
             fill_id=f"sim-fill-{self._fill_sequence:08d}",
             intent_id=order.intent_id,
             client_order_id=order.client_order_id,
@@ -63,19 +66,12 @@ class SimBrokerGateway:
             side=order.side,
             position_side=order.position_side,
             position_effect=order.position_effect,
-            quantity=order.quantity,
-            price=execution_price,
-            fee=fee,
-            filled_at=filled_at,
+            quantity=decision.quantity,
+            price=decision.execution_price,
+            fee=decision.fee,
+            filled_at=decision.executable_at,
             trade_id=order.trade_id,
-            reference_price=reference_price,
+            reference_price=decision.reference_price,
         )
-
-    def _align_execution_price(self, raw_price: Decimal, side: OrderSide) -> Decimal:
-        """按交易所价格步长向不利方向对齐模拟的市价成交价。"""
-        instrument = self.config.instrument
-        if instrument is None:
-            return quantize_decimal(raw_price)
-        rounding = ROUND_CEILING if side == OrderSide.BUY else ROUND_FLOOR
-        tick_count = (raw_price / instrument.price_tick_size).to_integral_value(rounding=rounding)
-        return quantize_decimal(tick_count * instrument.price_tick_size)
+        self._filled_orders[order.client_order_id] = (order, fill)
+        return fill

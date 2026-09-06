@@ -16,6 +16,7 @@ from quant.backtest.trades import TradePlan, TradeRecord
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide
+from quant.core.ledger import Ledger
 from quant.core.orders import Fill, Order, OrderStatus, OrderUpdate, apply_order_update
 from quant.core.portfolio import AccountSnapshot, Position
 from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
@@ -163,10 +164,20 @@ class BacktestEngine:
 
     def run(self) -> BacktestResult:
         """运行确定性历史回测。"""
-        portfolio = _CashPortfolio(
-            quote_currency=self._config.quote_currency,
-            cash=self._config.initial_cash,
-        )
+        portfolio: _CashPortfolio | Ledger
+        if (
+            self._config.instrument is not None
+            and self._config.instrument.market_type.value == "perpetual"
+        ):
+            portfolio = Ledger(
+                initial_cash=self._config.initial_cash,
+                quote_currency=self._config.quote_currency,
+            )
+        else:
+            portfolio = _CashPortfolio(
+                quote_currency=self._config.quote_currency,
+                cash=self._config.initial_cash,
+            )
         context = _BacktestContext(self._config.quote_currency)
         gateway = SimBrokerGateway(self._config)
         risk_manager = PreTradeRiskManager(self._config.risk_config, self._config.instrument)
@@ -298,7 +309,7 @@ class BacktestEngine:
         self,
         bar: Bar,
         context: _BacktestContext,
-        portfolio: _CashPortfolio,
+        portfolio: _CashPortfolio | Ledger,
         gateway: SimBrokerGateway,
         risk_manager: PreTradeRiskManager,
         orders: list[Order],
@@ -382,6 +393,20 @@ class BacktestEngine:
                 assert stop_loss_pct is not None
                 assert take_profit_pct is not None
                 assert order.trade_id is not None
+                if order.position_side is PositionSide.LONG:
+                    stop_loss_price = quantize_decimal(
+                        simulated_fill.price * (Decimal("1") - stop_loss_pct)
+                    )
+                    take_profit_price = quantize_decimal(
+                        simulated_fill.price * (Decimal("1") + take_profit_pct)
+                    )
+                else:
+                    stop_loss_price = quantize_decimal(
+                        simulated_fill.price * (Decimal("1") + stop_loss_pct)
+                    )
+                    take_profit_price = quantize_decimal(
+                        simulated_fill.price * (Decimal("1") - take_profit_pct)
+                    )
                 record = TradeRecord(
                     trade_id=order.trade_id,
                     symbol=order.symbol,
@@ -395,12 +420,8 @@ class BacktestEngine:
                     quantity=simulated_fill.quantity,
                     entry_fee=simulated_fill.fee,
                     entry_reason=order.reason or "entry",
-                    stop_loss_price=quantize_decimal(
-                        simulated_fill.price * (Decimal("1") - stop_loss_pct)
-                    ),
-                    take_profit_price=quantize_decimal(
-                        simulated_fill.price * (Decimal("1") + take_profit_pct)
-                    ),
+                    stop_loss_price=stop_loss_price,
+                    take_profit_price=take_profit_price,
                     entry_intent_id=order.intent_id,
                     entry_client_order_id=order.client_order_id,
                     entry_broker_order_id=simulated_fill.broker_order_id,
@@ -423,7 +444,7 @@ class BacktestEngine:
         bar_sequence: int,
         active_trade: TradePlan | None,
         context: _BacktestContext,
-        portfolio: _CashPortfolio,
+        portfolio: _CashPortfolio | Ledger,
         gateway: SimBrokerGateway,
         risk_manager: PreTradeRiskManager,
         orders: list[Order],
@@ -439,12 +460,13 @@ class BacktestEngine:
             return active_trade
         reference_price, exit_reason, fill_assumption = trigger
         exit_intent_id = f"{active_trade.entry_order.trade_id}-exit-intent"
+        position_side = active_trade.entry_order.position_side
         order = Order(
             intent_id=exit_intent_id,
             client_order_id=f"{active_trade.entry_order.trade_id}-exit",
             symbol=bar.symbol,
-            side=OrderSide.SELL,
-            position_side=PositionSide.LONG,
+            side=(OrderSide.SELL if position_side is PositionSide.LONG else OrderSide.BUY),
+            position_side=position_side,
             position_effect=PositionEffect.CLOSE,
             quantity=active_trade.entry_fill.quantity,
             created_at=bar.open_time,
@@ -502,13 +524,11 @@ class BacktestEngine:
         self._strategy.on_trade(context, simulated_fill)
         record = trade_records[active_trade.record_index]
         entry_cost = record.entry_price * record.quantity + record.entry_fee
+        price_pnl = (simulated_fill.price - record.entry_price) * record.quantity
+        if record.position_side is PositionSide.SHORT:
+            price_pnl = -price_pnl
         net_return = quantize_decimal(
-            (
-                (simulated_fill.price - record.entry_price) * record.quantity
-                - record.entry_fee
-                - simulated_fill.fee
-            )
-            / entry_cost
+            (price_pnl - record.entry_fee - simulated_fill.fee) / entry_cost
         )
         trade_records[active_trade.record_index] = replace(
             record,
@@ -530,6 +550,19 @@ class BacktestEngine:
 
     @staticmethod
     def _protective_trigger(bar: Bar, trade: TradePlan) -> tuple[Decimal, str, str] | None:
+        if trade.entry_order.position_side is PositionSide.SHORT:
+            if bar.open >= trade.stop_loss_price:
+                return bar.open, "stop_loss", "open_gap_stop"
+            if bar.open <= trade.take_profit_price:
+                return bar.open, "take_profit", "open_gap_take_profit"
+            stop_hit = bar.high >= trade.stop_loss_price
+            take_hit = bar.low <= trade.take_profit_price
+            if stop_hit:
+                assumption = "ohlc_stop_first" if take_hit else "ohlc_stop_loss"
+                return trade.stop_loss_price, "stop_loss", assumption
+            if take_hit:
+                return trade.take_profit_price, "take_profit", "ohlc_take_profit"
+            return None
         if bar.open <= trade.stop_loss_price:
             return bar.open, "stop_loss", "open_gap_stop"
         if bar.open >= trade.take_profit_price:
@@ -565,11 +598,15 @@ class BacktestEngine:
                 raise ValueError("意图 source_event_time 必须等于当前 Bar 的 close_time")
             if any(order.intent_id == intent.intent_id for order in orders):
                 raise ValueError("intent_id 不得重复")
-            if intent.position_side is not PositionSide.LONG:
+            is_perpetual = (
+                self._config.instrument is not None
+                and self._config.instrument.market_type.value == "perpetual"
+            )
+            if intent.position_side is not PositionSide.LONG and not is_perpetual:
                 raise ValueError("现货回归引擎不执行 short；永续执行由后续任务接入")
-            if intent.side == OrderSide.BUY and active_trade is not None:
+            if intent.position_effect is PositionEffect.OPEN and active_trade is not None:
                 raise ValueError("当前 MVP 不支持活动交易期间再次开仓")
-            if intent.side == OrderSide.BUY and any(
+            if intent.position_effect is PositionEffect.OPEN and any(
                 order.status == OrderStatus.ACCEPTED
                 and order.stop_loss_pct is not None
                 and order.take_profit_pct is not None
@@ -592,6 +629,7 @@ class BacktestEngine:
                 reason=intent.reason,
                 stop_loss_pct=intent.stop_loss_pct,
                 take_profit_pct=intent.take_profit_pct,
+                execution_algorithm=intent.execution_algorithm,
             )
             submitted_update = OrderUpdate(
                 client_order_id=order.client_order_id,
@@ -620,7 +658,7 @@ class BacktestEngine:
         orders: list[Order],
         order_updates: list[OrderUpdate],
         pending_order_indexes: list[int],
-        portfolio: _CashPortfolio,
+        portfolio: _CashPortfolio | Ledger,
         prices: dict[str, Decimal],
     ) -> None:
         for index in pending_order_indexes:

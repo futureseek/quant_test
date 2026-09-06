@@ -64,6 +64,7 @@ class MarketOrderIntent(Intent):
     quantity: Decimal
     stop_loss_pct: Decimal | None = None
     take_profit_pct: Decimal | None = None
+    execution_algorithm: str = "immediate_market"
 
     def __post_init__(self) -> None:
         Intent.__post_init__(self)
@@ -73,6 +74,7 @@ class MarketOrderIntent(Intent):
         converted = decimal_value(self.quantity, "quantity")
         object.__setattr__(self, "quantity", converted)
         require_positive(converted, "quantity")
+        require_non_blank(self.execution_algorithm, "execution_algorithm")
         if self.side.value != expected_order_side(self.position_side, self.position_effect):
             raise ValueError("持仓方向、开平仓语义与订单方向不一致")
         if (self.stop_loss_pct is None) != (self.take_profit_pct is None):

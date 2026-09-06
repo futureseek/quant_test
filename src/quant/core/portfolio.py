@@ -57,6 +57,9 @@ class AccountSnapshot:
     equity: Decimal
     positions: Mapping[str, Position] = field(default_factory=dict)
     open_order_ids: tuple[str, ...] = ()
+    margin_used: Decimal = Decimal("0")
+    available_margin: Decimal = Decimal("0")
+    notional_exposure: Decimal = Decimal("0")
     schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -65,6 +68,10 @@ class AccountSnapshot:
         require_utc(self.timestamp, "timestamp")
         require_non_blank(self.quote_currency, "quote_currency")
         for field_name in ("cash", "equity"):
+            converted = decimal_value(getattr(self, field_name), field_name)
+            object.__setattr__(self, field_name, converted)
+            require_non_negative(converted, field_name)
+        for field_name in ("margin_used", "available_margin", "notional_exposure"):
             converted = decimal_value(getattr(self, field_name), field_name)
             object.__setattr__(self, field_name, converted)
             require_non_negative(converted, field_name)

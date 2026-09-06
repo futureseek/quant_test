@@ -108,6 +108,7 @@ class Order:
     trade_id: str | None = None
     stop_loss_pct: Decimal | None = None
     take_profit_pct: Decimal | None = None
+    execution_algorithm: str = "immediate_market"
     schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -128,6 +129,7 @@ class Order:
         if self.trade_id is not None:
             require_non_blank(self.trade_id, "trade_id")
         require_non_blank(self.client_order_id, "client_order_id")
+        require_non_blank(self.execution_algorithm, "execution_algorithm")
         object.__setattr__(self, "side", OrderSide(self.side))
         object.__setattr__(self, "position_side", PositionSide(self.position_side))
         object.__setattr__(self, "position_effect", PositionEffect(self.position_effect))

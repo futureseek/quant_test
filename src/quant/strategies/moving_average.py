@@ -8,7 +8,7 @@ from decimal import Decimal
 from quant.core._validation import decimal_value, require_positive
 from quant.core.events import Bar
 from quant.core.intents import MarketOrderIntent, OrderSide
-from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
+from quant.core.strategy import CtaStrategy, StrategyContext
 from quant.core.trades import PositionEffect, PositionSide
 
 
@@ -37,7 +37,7 @@ class MovingAverageCrossStrategy(CtaStrategy):
         if self._stop_loss_pct >= Decimal("1"):
             raise ValueError("stop_loss_pct 必须小于 1")
 
-    def on_bar(self, ctx: StrategyContext, bar: Bar) -> BarDecision:
+    def calculate_features(self, ctx: StrategyContext, bar: Bar) -> Mapping[str, Decimal | None]:
         history = ctx.history(bar.symbol, bar.interval, self._slow_window + 1)
         fast = _sma(history, self._fast_window)
         slow = _sma(history, self._slow_window)
@@ -47,13 +47,13 @@ class MovingAverageCrossStrategy(CtaStrategy):
             "signal": Decimal("0") if fast is not None and slow is not None else None,
         }
         if len(history) < self._slow_window + 1 or fast is None or slow is None:
-            return BarDecision(features=features)
+            return features
 
         previous = history[:-1]
         previous_fast = _sma(previous, self._fast_window)
         previous_slow = _sma(previous, self._slow_window)
         if previous_fast is None or previous_slow is None:
-            return BarDecision(features=features)
+            return features
         position = ctx.portfolio.positions.get(bar.symbol)
         if (
             previous_fast <= previous_slow
@@ -62,27 +62,38 @@ class MovingAverageCrossStrategy(CtaStrategy):
             and not ctx.portfolio.open_order_ids
         ):
             features["signal"] = Decimal("1")
-            return BarDecision(
-                intents=(
-                    MarketOrderIntent(
-                        intent_id=f"{self.name}:{bar.close_time.isoformat()}:open-long",
-                        strategy_name=self.name,
-                        strategy_version=self.version,
-                        decided_at=ctx.now,
-                        source_event_time=bar.close_time,
-                        symbol=bar.symbol,
-                        side=OrderSide.BUY,
-                        position_side=PositionSide.LONG,
-                        position_effect=PositionEffect.OPEN,
-                        quantity=self._order_quantity,
-                        reason="sma_golden_cross",
-                        stop_loss_pct=self._stop_loss_pct,
-                        take_profit_pct=self._take_profit_pct,
-                    ),
+        return features
+
+    def check_entry(
+        self,
+        ctx: StrategyContext,
+        bar: Bar,
+        features: Mapping[str, Decimal | None],
+    ) -> Sequence[MarketOrderIntent]:
+        position = ctx.portfolio.positions.get(bar.symbol)
+        if (
+            features.get("signal") == Decimal("1")
+            and (position is None or position.quantity <= 0)
+            and not ctx.portfolio.open_order_ids
+        ):
+            return (
+                MarketOrderIntent(
+                    intent_id=f"{self.name}:{bar.close_time.isoformat()}:open-long",
+                    strategy_name=self.name,
+                    strategy_version=self.version,
+                    decided_at=ctx.now,
+                    source_event_time=bar.close_time,
+                    symbol=bar.symbol,
+                    side=OrderSide.BUY,
+                    position_side=PositionSide.LONG,
+                    position_effect=PositionEffect.OPEN,
+                    quantity=self._order_quantity,
+                    reason="sma_golden_cross",
+                    stop_loss_pct=self._stop_loss_pct,
+                    take_profit_pct=self._take_profit_pct,
                 ),
-                features=features,
             )
-        return BarDecision(features=features)
+        return ()
 
 
 def _sma(history: Sequence[Bar], window: int) -> Decimal | None:

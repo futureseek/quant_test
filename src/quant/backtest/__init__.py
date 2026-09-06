@@ -6,6 +6,12 @@ from quant.backtest.config import (
     BacktestJobConfig,
     BacktestOutputConfig,
 )
+from quant.backtest.execution import (
+    ExecutionAlgorithm,
+    ExecutionDecision,
+    ImmediateMarketExecution,
+    create_execution_algorithm,
+)
 from quant.backtest.historical_feed import (
     AlignedMarketData,
     DatasetFeedProvenance,
@@ -26,6 +32,10 @@ __all__ = [
     "BacktestEngine",
     "BacktestResult",
     "HistoricalFeed",
+    "ExecutionAlgorithm",
+    "ExecutionDecision",
+    "ImmediateMarketExecution",
+    "create_execution_algorithm",
     "BacktestRecordWriter",
     "KlineRecord",
     "BacktestJobConfig",

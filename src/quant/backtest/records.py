@@ -15,6 +15,7 @@ from quant.backtest.config import BacktestOutputConfig
 from quant.backtest.trades import TradeRecord
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
+from quant.core.ledger import FundingRecord
 from quant.core.orders import OrderStatus
 
 if TYPE_CHECKING:
@@ -50,10 +51,20 @@ class BacktestRecordWriter:
         kline_path = run_directory / output.kline_filename(symbol, interval)
         trade_path = run_directory / output.trade_record_filename
         order_path = run_directory / output.order_record_filename
+        funding_path = run_directory / output.funding_record_filename
+        account_summary_path = run_directory / output.account_summary_filename
         self._write_klines(kline_path, result.kline_records, feature_columns)
         self._write_trades(trade_path, result.trade_records)
         self._write_orders(order_path, result, output.run_id)
-        return {"kline": kline_path, "traderecord": trade_path, "orderrecord": order_path}
+        self._write_funding(funding_path, result.funding_records)
+        self._write_account_summary(account_summary_path, result)
+        return {
+            "kline": kline_path,
+            "traderecord": trade_path,
+            "orderrecord": order_path,
+            "fundingrecord": funding_path,
+            "account_summary": account_summary_path,
+        }
 
     @staticmethod
     def write_run_manifest(
@@ -210,6 +221,74 @@ class BacktestRecordWriter:
                 }
             )
         _write_csv(path, fields, rows)
+
+    @staticmethod
+    def _write_funding(path: Path, records: Sequence[FundingRecord]) -> None:
+        fields = [
+            "schema_version",
+            "funding_id",
+            "symbol",
+            "funding_time",
+            "funding_rate",
+            "mark_price",
+            "position_side",
+            "position_quantity",
+            "notional",
+            "cash_flow",
+        ]
+        rows = [
+            {
+                "schema_version": record.schema_version,
+                "funding_id": record.funding_id,
+                "symbol": record.symbol,
+                "funding_time": _timestamp(record.funding_time),
+                "funding_rate": _number(record.funding_rate),
+                "mark_price": _number(record.mark_price),
+                "position_side": (
+                    "" if record.position_side is None else record.position_side.value
+                ),
+                "position_quantity": _number(record.position_quantity),
+                "notional": _number(record.notional),
+                "cash_flow": _number(record.cash_flow),
+            }
+            for record in records
+        ]
+        _write_csv(path, fields, rows)
+
+    @staticmethod
+    def _write_account_summary(path: Path, result: BacktestResult) -> None:
+        snapshot = result.final_portfolio
+        payload = {
+            "schema_version": snapshot.schema_version,
+            "initial_cash": _number(result.config.initial_cash),
+            "timestamp": _timestamp(snapshot.timestamp),
+            "quote_currency": snapshot.quote_currency,
+            "cash": _number(snapshot.cash),
+            "equity": _number(snapshot.equity),
+            "realized_pnl": _number(snapshot.realized_pnl),
+            "unrealized_pnl": _number(snapshot.unrealized_pnl),
+            "cumulative_fee": _number(snapshot.cumulative_fee),
+            "funding_income": _number(snapshot.funding_income),
+            "funding_expense": _number(snapshot.funding_expense),
+            "net_funding": _number(snapshot.net_funding),
+            "margin_used": _number(snapshot.margin_used),
+            "available_margin": _number(snapshot.available_margin),
+            "notional_exposure": _number(snapshot.notional_exposure),
+            "positions": {
+                symbol: {
+                    "position_side": position.position_side.value,
+                    "quantity": _number(position.quantity),
+                    "average_entry_price": _number(position.average_entry_price),
+                    "realized_pnl": _number(position.realized_pnl),
+                    "unrealized_pnl": _number(position.unrealized_pnl),
+                }
+                for symbol, position in snapshot.positions.items()
+            },
+        }
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
 
 def _trade_row(record: TradeRecord) -> dict[str, object]:

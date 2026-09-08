@@ -60,6 +60,12 @@ class AccountSnapshot:
     margin_used: Decimal = Decimal("0")
     available_margin: Decimal = Decimal("0")
     notional_exposure: Decimal = Decimal("0")
+    realized_pnl: Decimal = Decimal("0")
+    unrealized_pnl: Decimal = Decimal("0")
+    cumulative_fee: Decimal = Decimal("0")
+    funding_income: Decimal = Decimal("0")
+    funding_expense: Decimal = Decimal("0")
+    net_funding: Decimal = Decimal("0")
     schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -72,6 +78,17 @@ class AccountSnapshot:
             object.__setattr__(self, field_name, converted)
             require_non_negative(converted, field_name)
         for field_name in ("margin_used", "available_margin", "notional_exposure"):
+            converted = decimal_value(getattr(self, field_name), field_name)
+            object.__setattr__(self, field_name, converted)
+            require_non_negative(converted, field_name)
+        for field_name in (
+            "realized_pnl",
+            "unrealized_pnl",
+            "net_funding",
+        ):
+            converted = decimal_value(getattr(self, field_name), field_name)
+            object.__setattr__(self, field_name, converted)
+        for field_name in ("cumulative_fee", "funding_income", "funding_expense"):
             converted = decimal_value(getattr(self, field_name), field_name)
             object.__setattr__(self, field_name, converted)
             require_non_negative(converted, field_name)

@@ -54,6 +54,66 @@ def test_ledger_is_idempotent_and_requires_mark_price() -> None:
         ledger.snapshot(NOW, {})
 
 
+@pytest.mark.parametrize(
+    ("position_side", "rate", "expected_cash_flow"),
+    [
+        (PositionSide.LONG, "0.01", "-1"),
+        (PositionSide.LONG, "-0.01", "1"),
+        (PositionSide.SHORT, "0.01", "1"),
+        (PositionSide.SHORT, "-0.01", "-1"),
+    ],
+)
+def test_funding_direction_is_reproducible(
+    position_side: PositionSide, rate: str, expected_cash_flow: str
+) -> None:
+    ledger = Ledger(initial_cash="1000")
+    side = OrderSide.BUY if position_side is PositionSide.LONG else OrderSide.SELL
+    ledger.apply_fill(_fill("open", side, position_side, PositionEffect.OPEN, "100"))
+    record = ledger.apply_funding(
+        funding_id="funding:BTCUSDT:2026-01-01T00:00:00+00:00",
+        symbol="BTCUSDT",
+        funding_time=NOW,
+        funding_rate=rate,
+        mark_price="100",
+    )
+    assert record.cash_flow == Decimal(expected_cash_flow)
+    assert ledger.snapshot(NOW, {"BTCUSDT": "100"}).net_funding == Decimal(expected_cash_flow)
+
+
+def test_funding_is_idempotent_and_conflicting_identity_fails() -> None:
+    ledger = Ledger(initial_cash="1000")
+    ledger.apply_fill(_fill("open", OrderSide.BUY, PositionSide.LONG, PositionEffect.OPEN, "100"))
+    values = {
+        "funding_id": "funding-1",
+        "symbol": "BTCUSDT",
+        "funding_time": NOW,
+        "funding_rate": Decimal("0.01"),
+        "mark_price": Decimal("100"),
+    }
+    first = ledger.apply_funding(**values)
+    assert ledger.apply_funding(**values) == first
+    assert ledger.cash == Decimal("999")
+    with pytest.raises(ValueError, match="内容冲突"):
+        ledger.apply_funding(**(values | {"funding_rate": Decimal("0.02")}))
+
+
+def test_funding_after_position_close_has_zero_cash_flow() -> None:
+    ledger = Ledger(initial_cash="1000")
+    ledger.apply_fill(_fill("open", OrderSide.BUY, PositionSide.LONG, PositionEffect.OPEN, "100"))
+    ledger.apply_fill(
+        _fill("close", OrderSide.SELL, PositionSide.LONG, PositionEffect.CLOSE, "100")
+    )
+    record = ledger.apply_funding(
+        funding_id="after-close",
+        symbol="BTCUSDT",
+        funding_time=NOW,
+        funding_rate="0.01",
+        mark_price="100",
+    )
+    assert record.cash_flow == Decimal("0")
+    assert ledger.cash == Decimal("1000")
+
+
 def _fill(
     fill_id: str,
     side: OrderSide,

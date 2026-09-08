@@ -16,6 +16,7 @@ from quant.backtest import (  # noqa: E402
     BacktestEngine,
     BacktestJobConfig,
     BacktestRecordWriter,
+    BacktestResult,
     HistoricalFeed,
 )
 from quant.core.trades import TRADING_CONTRACT_SCHEMA_VERSION  # noqa: E402
@@ -46,7 +47,7 @@ def run_backtest(config_path: Path) -> dict[str, Path]:
     )
     paths["run_manifest"] = writer.write_run_manifest(
         job.output,
-        _run_manifest(job, config_path, feed),
+        _run_manifest(job, config_path, feed, result),
     )
     return paths
 
@@ -55,11 +56,13 @@ def _run_manifest(
     job: BacktestJobConfig,
     config_path: Path,
     feed: HistoricalFeed,
+    result: BacktestResult,
 ) -> dict[str, object]:
     """为回测输出生成供后续绩效更新使用的输入快照。"""
     instrument = job.execution.instrument
     if instrument is None:  # run_backtest 已保证，仅为类型完备。
         raise ValueError("回测任务必须包含 instrument 配置")
+    final = result.final_portfolio
     return {
         "schema_version": 1,
         "artifact_type": "backtest_run",
@@ -89,6 +92,20 @@ def _run_manifest(
             "initial_cash": _number(job.execution.initial_cash),
             "taker_fee_rate": _number(job.execution.taker_fee_rate),
             "slippage_bps": _number(job.execution.slippage_bps),
+        },
+        "artifacts": {
+            "funding_record": job.output.funding_record_filename,
+            "account_summary": job.output.account_summary_filename,
+        },
+        "final_account": {
+            "cash": _number(final.cash),
+            "equity": _number(final.equity),
+            "realized_pnl": _number(final.realized_pnl),
+            "unrealized_pnl": _number(final.unrealized_pnl),
+            "cumulative_fee": _number(final.cumulative_fee),
+            "net_funding": _number(final.net_funding),
+            "margin_used": _number(final.margin_used),
+            "available_margin": _number(final.available_margin),
         },
         "risk": {
             "config_path": str(job.execution.risk_config_path),

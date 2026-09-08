@@ -3,7 +3,7 @@
 from quant.core.events import Bar, MarketSlice, Tick
 from quant.core.instruments import InstrumentSpec, MarketType
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide, TargetPositionIntent
-from quant.core.ledger import Ledger
+from quant.core.ledger import FundingRecord, Ledger
 from quant.core.orders import Fill, Order, OrderStatus, OrderType, OrderUpdate
 from quant.core.portfolio import AccountSnapshot, Position
 from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
@@ -22,6 +22,7 @@ __all__ = [
     "Fill",
     "InstrumentSpec",
     "Ledger",
+    "FundingRecord",
     "Intent",
     "MarketOrderIntent",
     "MarketSlice",

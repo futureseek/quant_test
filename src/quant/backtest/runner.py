@@ -16,7 +16,7 @@ from quant.backtest.trades import TradePlan, TradeRecord
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
 from quant.core.intents import Intent, MarketOrderIntent, OrderSide
-from quant.core.ledger import Ledger
+from quant.core.ledger import FundingRecord, Ledger
 from quant.core.orders import Fill, Order, OrderStatus, OrderUpdate, apply_order_update
 from quant.core.portfolio import AccountSnapshot, Position
 from quant.core.strategy import BarDecision, CtaStrategy, StrategyContext
@@ -32,6 +32,7 @@ class BacktestResult:
     fills: tuple[Fill, ...]
     trade_records: tuple[TradeRecord, ...]
     kline_records: tuple[KlineRecord, ...]
+    funding_records: tuple[FundingRecord, ...]
     final_portfolio: AccountSnapshot
     config: BacktestConfig
 
@@ -204,6 +205,9 @@ class BacktestEngine:
         for bar_sequence, bar in enumerate(self._feed, start=1):
             is_warmup = self._feed.is_warmup_sequence(bar_sequence)
             last_bar = bar
+            aligned = self._feed.aligned_data[bar_sequence - 1] if self._feed.aligned_data else None
+            open_mark_price = aligned.mark_price_bar.open if aligned is not None else bar.open
+            close_mark_price = aligned.mark_price_bar.close if aligned is not None else bar.close
             active_trade, trade_sequence = self._process_pending_orders(
                 bar,
                 context,
@@ -219,6 +223,7 @@ class BacktestEngine:
                 active_trade,
                 trade_sequence,
                 bar_sequence,
+                open_mark_price,
             )
             active_trade = self._process_protective_exit(
                 bar,
@@ -234,7 +239,16 @@ class BacktestEngine:
                 trade_records,
                 prices,
             )
-            prices[bar.symbol] = bar.close
+            if isinstance(portfolio, Ledger) and aligned is not None:
+                for event in aligned.funding_events:
+                    portfolio.apply_funding(
+                        funding_id=(f"funding:{bar.symbol}:{event.funding_time.isoformat()}"),
+                        symbol=bar.symbol,
+                        funding_time=event.funding_time,
+                        funding_rate=event.funding_rate,
+                        mark_price=event.mark_price,
+                    )
+            prices[bar.symbol] = close_mark_price
             context.append_closed_bar(bar)
             context.update(
                 bar.close_time,
@@ -301,6 +315,7 @@ class BacktestEngine:
             fills=tuple(fills),
             trade_records=tuple(trade_records),
             kline_records=tuple(kline_records),
+            funding_records=(portfolio.funding_records if isinstance(portfolio, Ledger) else ()),
             final_portfolio=final_portfolio,
             config=self._config,
         )
@@ -321,8 +336,9 @@ class BacktestEngine:
         active_trade: TradePlan | None,
         trade_sequence: int,
         bar_sequence: int,
+        valuation_price: Decimal,
     ) -> tuple[TradePlan | None, int]:
-        prices[bar.symbol] = bar.open
+        prices[bar.symbol] = valuation_price
         context.update(
             bar.open_time,
             portfolio.snapshot(bar.open_time, prices, self._open_order_ids(orders)),

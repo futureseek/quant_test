@@ -3,18 +3,44 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
 from quant.core._validation import (
     decimal_value,
     quantize_decimal,
+    require_non_blank,
     require_non_negative,
     require_positive,
+    require_utc,
 )
 from quant.core.orders import Fill
 from quant.core.portfolio import AccountSnapshot, Position
-from quant.core.trades import PositionEffect, PositionSide
+from quant.core.trades import TRADING_CONTRACT_SCHEMA_VERSION, PositionEffect, PositionSide
+
+
+@dataclass(frozen=True, slots=True)
+class FundingRecord:
+    """一次官方资金费率事件的不可变账本结果。"""
+
+    funding_id: str
+    symbol: str
+    funding_time: datetime
+    funding_rate: Decimal
+    mark_price: Decimal
+    position_side: PositionSide | None
+    position_quantity: Decimal
+    notional: Decimal
+    cash_flow: Decimal
+    schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if self.schema_version != TRADING_CONTRACT_SCHEMA_VERSION:
+            raise ValueError("FundingRecord schema_version 不受支持")
+        require_non_blank(self.funding_id, "funding_id")
+        require_non_blank(self.symbol, "symbol")
+        require_utc(self.funding_time, "funding_time")
 
 
 class Ledger:
@@ -40,6 +66,8 @@ class Ledger:
         self._positions: dict[str, Position] = {}
         self._realized: dict[str, Decimal] = {}
         self._seen_fill_ids: set[str] = set()
+        self._cumulative_fee = Decimal("0")
+        self._funding_records: dict[str, FundingRecord] = {}
 
     @property
     def quantities(self) -> Mapping[str, Decimal]:
@@ -99,6 +127,63 @@ class Ledger:
                     realized_pnl=realized,
                 )
         self._seen_fill_ids.add(fill.fill_id)
+        self._cumulative_fee = quantize_decimal(self._cumulative_fee + fill.fee)
+
+    @property
+    def funding_records(self) -> tuple[FundingRecord, ...]:
+        """按处理顺序返回资金费率流水。"""
+        return tuple(self._funding_records.values())
+
+    def apply_funding(
+        self,
+        *,
+        funding_id: str,
+        symbol: str,
+        funding_time: datetime,
+        funding_rate: Decimal,
+        mark_price: Decimal,
+    ) -> FundingRecord:
+        """按官方资金时间和标记价格结算一次资金费率。"""
+        rate = decimal_value(funding_rate, "funding_rate")
+        mark = decimal_value(mark_price, "mark_price")
+        require_positive(mark, "mark_price")
+        existing = self._funding_records.get(funding_id)
+        if existing is not None:
+            if (
+                existing.symbol != symbol
+                or existing.funding_time != funding_time
+                or existing.funding_rate != rate
+                or existing.mark_price != mark
+            ):
+                raise ValueError("funding_id 对应的资金事件内容冲突")
+            return existing
+        position = self._positions.get(symbol)
+        quantity = Decimal("0") if position is None else position.quantity
+        notional = quantize_decimal(quantity * mark)
+        cash_flow = Decimal("0")
+        position_side = None if position is None else position.position_side
+        if position_side is not None:
+            signed_payment = notional * rate
+            cash_flow = quantize_decimal(
+                -signed_payment if position_side is PositionSide.LONG else signed_payment
+            )
+        record = FundingRecord(
+            funding_id=funding_id,
+            symbol=symbol,
+            funding_time=funding_time,
+            funding_rate=rate,
+            mark_price=mark,
+            position_side=position_side,
+            position_quantity=quantity,
+            notional=notional,
+            cash_flow=cash_flow,
+        )
+        next_cash = quantize_decimal(self.cash + cash_flow)
+        if next_cash < 0:
+            raise ValueError("资金费率结算导致现金为负")
+        self.cash = next_cash
+        self._funding_records[funding_id] = record
+        return record
 
     def snapshot(
         self,
@@ -140,6 +225,26 @@ class Ledger:
         margin_used = quantize_decimal(margin_used)
         available_margin = quantize_decimal(equity - margin_used)
         require_non_negative(available_margin, "available_margin")
+        funding_income = quantize_decimal(
+            sum(
+                (
+                    record.cash_flow
+                    for record in self._funding_records.values()
+                    if record.cash_flow > 0
+                ),
+                Decimal("0"),
+            )
+        )
+        funding_expense = quantize_decimal(
+            -sum(
+                (
+                    record.cash_flow
+                    for record in self._funding_records.values()
+                    if record.cash_flow < 0
+                ),
+                Decimal("0"),
+            )
+        )
         return AccountSnapshot(
             timestamp=timestamp,
             quote_currency=self.quote_currency,
@@ -150,4 +255,10 @@ class Ledger:
             margin_used=margin_used,
             available_margin=available_margin,
             notional_exposure=quantize_decimal(notional_exposure),
+            realized_pnl=quantize_decimal(sum(self._realized.values(), Decimal("0"))),
+            unrealized_pnl=quantize_decimal(unrealized_total),
+            cumulative_fee=self._cumulative_fee,
+            funding_income=funding_income,
+            funding_expense=funding_expense,
+            net_funding=quantize_decimal(funding_income - funding_expense),
         )

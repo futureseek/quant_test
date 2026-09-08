@@ -112,6 +112,8 @@ class BacktestOutputConfig:
     trade_record_filename: str
     order_record_filename: str
     overwrite: bool
+    funding_record_filename: str = "fundingrecord.csv"
+    account_summary_filename: str = "account_summary.json"
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -119,6 +121,8 @@ class BacktestOutputConfig:
             "kline_filename_template",
             "trade_record_filename",
             "order_record_filename",
+            "funding_record_filename",
+            "account_summary_filename",
         ):
             require_non_blank(getattr(self, field_name), field_name)
         if "{symbol}" not in self.kline_filename_template:
@@ -230,6 +234,12 @@ class BacktestJobConfig:
                     trade_record_filename=str(output["trade_record_filename"]),
                     order_record_filename=str(output["order_record_filename"]),
                     overwrite=bool(output["overwrite"]),
+                    funding_record_filename=str(
+                        output.get("funding_record_filename", "fundingrecord.csv")
+                    ),
+                    account_summary_filename=str(
+                        output.get("account_summary_filename", "account_summary.json")
+                    ),
                 ),
             )
         except (KeyError, TypeError, ValueError) as error:

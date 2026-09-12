@@ -7,7 +7,7 @@ from quant.backtest import (
     BacktestEngine,
     HistoricalFeed,
 )
-from quant.backtest.risk import RiskConfig
+from quant.backtest.risk import PreTradeRiskManager, RiskConfig, RiskDecisionStatus
 from quant.backtest.simulated import SimBrokerGateway
 from quant.core import (
     Bar,
@@ -175,3 +175,100 @@ def test_risk_config_is_loaded_and_instrument_rules_reject_invalid_size(tmp_path
     assert result.fills == ()
     loaded_config = RiskConfig.from_json(risk_path)
     assert loaded_config.pre_trade_limits.max_order_notional == Decimal("50.000000")
+
+
+def test_perpetual_risk_sizes_entry_from_equity_and_stop_distance() -> None:
+    risk = RiskConfig.from_json(RISK_PATH)
+    instrument = InstrumentSpec(
+        symbol="BTCUSDT",
+        base_currency="BTC",
+        quote_currency="USDT",
+        market_type=MarketType.PERPETUAL,
+        contract_type="PERPETUAL",
+        margin_asset="USDT",
+        price_tick_size="0.01",
+        quantity_step="0.001",
+        min_quantity="0.001",
+        min_notional="10",
+    )
+    manager = PreTradeRiskManager(
+        risk,
+        instrument,
+        taker_fee_rate="0",
+        slippage_bps="0",
+    )
+    from quant.core import AccountSnapshot, MarketOrderIntent
+
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    intent = MarketOrderIntent(
+        intent_id="sizing",
+        strategy_name="test",
+        strategy_version="1",
+        decided_at=now,
+        source_event_time=now,
+        symbol="BTCUSDT",
+        side=OrderSide.BUY,
+        position_side=PositionSide.LONG,
+        position_effect=PositionEffect.OPEN,
+        quantity="1",
+        stop_loss_pct="0.1",
+        take_profit_pct="0.1",
+    )
+    account = AccountSnapshot(
+        timestamp=now,
+        quote_currency="USDT",
+        cash="1000",
+        equity="1000",
+        available_margin="1000",
+    )
+    decision = manager.size_entry(intent, reference_price="100", account=account)
+    assert decision.status is RiskDecisionStatus.APPROVED
+    assert decision.approved_quantity == Decimal("0.250000")
+
+
+def test_perpetual_risk_rejects_zero_stop_and_minimum_quantity() -> None:
+    risk = RiskConfig.from_json(RISK_PATH)
+    instrument = InstrumentSpec(
+        symbol="BTCUSDT",
+        base_currency="BTC",
+        quote_currency="USDT",
+        market_type=MarketType.PERPETUAL,
+        contract_type="PERPETUAL",
+        margin_asset="USDT",
+        price_tick_size="0.01",
+        quantity_step="0.001",
+        min_quantity="0.001",
+        min_notional="10",
+    )
+    manager = PreTradeRiskManager(risk, instrument)
+    from quant.core import AccountSnapshot, MarketOrderIntent
+
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    base = dict(
+        strategy_name="test",
+        strategy_version="1",
+        decided_at=now,
+        source_event_time=now,
+        symbol="BTCUSDT",
+        side=OrderSide.BUY,
+        position_side=PositionSide.LONG,
+        position_effect=PositionEffect.OPEN,
+        quantity="1",
+    )
+    account = AccountSnapshot(
+        timestamp=now,
+        quote_currency="USDT",
+        cash="1",
+        equity="1",
+        available_margin="1",
+    )
+    invalid = MarketOrderIntent(intent_id="zero", **base)
+    assert (
+        manager.size_entry(invalid, reference_price="100", account=account).reason
+        == "invalid_stop_distance"
+    )
+    tiny = MarketOrderIntent(intent_id="tiny", stop_loss_pct="0.1", take_profit_pct="0.1", **base)
+    assert (
+        manager.size_entry(tiny, reference_price="100", account=account).reason
+        == "quantity_below_minimum"
+    )

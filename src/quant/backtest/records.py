@@ -150,6 +150,11 @@ class BacktestRecordWriter:
             "fill_assumption",
             "return_rate",
             "holding_bars",
+            "delayed_reason",
+            "delayed_from",
+            "delayed_until",
+            "delayed_seconds",
+            "delayed_bars",
             "entry_intent_id",
             "entry_client_order_id",
             "entry_broker_order_id",
@@ -185,6 +190,9 @@ class BacktestRecordWriter:
             "fill_id",
             "source_bar_open_time",
             "source_bar_close_time",
+            "delayed_reason",
+            "delayed_seconds",
+            "delayed_bars",
         ]
         orders = {order.client_order_id: order for order in result.orders}
         fills = {fill.client_order_id: fill for fill in result.fills}
@@ -218,6 +226,11 @@ class BacktestRecordWriter:
                     ),
                     "source_bar_open_time": _timestamp(order.source_bar_open_time),
                     "source_bar_close_time": _timestamp(order.source_bar_close_time),
+                    "delayed_reason": order.delayed_reason or "",
+                    "delayed_seconds": (
+                        "" if order.delayed_seconds is None else order.delayed_seconds
+                    ),
+                    "delayed_bars": "" if order.delayed_bars is None else order.delayed_bars,
                 }
             )
         _write_csv(path, fields, rows)
@@ -317,6 +330,11 @@ def _trade_row(record: TradeRecord) -> dict[str, object]:
         "fill_assumption": record.fill_assumption or "",
         "return_rate": _number(record.return_rate),
         "holding_bars": "" if record.holding_bars is None else record.holding_bars,
+        "delayed_reason": record.delayed_reason or "",
+        "delayed_from": _timestamp(record.delayed_from),
+        "delayed_until": _timestamp(record.delayed_until),
+        "delayed_seconds": "" if record.delayed_seconds is None else record.delayed_seconds,
+        "delayed_bars": "" if record.delayed_bars is None else record.delayed_bars,
         "entry_intent_id": record.entry_intent_id,
         "entry_client_order_id": record.entry_client_order_id,
         "entry_broker_order_id": record.entry_broker_order_id or "",

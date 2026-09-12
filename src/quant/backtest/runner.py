@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from quant.backtest.config import BacktestConfig
@@ -181,7 +181,12 @@ class BacktestEngine:
             )
         context = _BacktestContext(self._config.quote_currency)
         gateway = SimBrokerGateway(self._config)
-        risk_manager = PreTradeRiskManager(self._config.risk_config, self._config.instrument)
+        risk_manager = PreTradeRiskManager(
+            self._config.risk_config,
+            self._config.instrument,
+            taker_fee_rate=self._config.taker_fee_rate,
+            slippage_bps=self._config.slippage_bps,
+        )
         orders: list[Order] = []
         order_updates: list[OrderUpdate] = []
         fills: list[Fill] = []
@@ -283,6 +288,7 @@ class BacktestEngine:
                     pending_order_indexes,
                     order_sequence,
                     active_trade,
+                    risk_manager,
                 )
             close_snapshot = portfolio.snapshot(
                 bar.close_time,
@@ -347,6 +353,24 @@ class BacktestEngine:
         pending_order_indexes.clear()
         for index in current_pending:
             order = orders[index]
+            # A gap after order creation is a delayed executable point. Keep
+            # the order pending until this first reliable bar, and preserve
+            # the delay for audit/replay rather than treating it as expiry.
+            delayed_seconds = 0
+            delayed_bars = 0
+            if (
+                order.source_bar_close_time is not None
+                and bar.open_time > order.source_bar_close_time
+            ):
+                delayed_seconds = int((bar.open_time - order.source_bar_close_time).total_seconds())
+                delayed_bars = max(1, delayed_seconds // _interval_seconds(bar.interval))
+                order = replace(
+                    order,
+                    delayed_reason="missing_reliable_bar",
+                    delayed_seconds=delayed_seconds,
+                    delayed_bars=delayed_bars,
+                )
+                orders[index] = order
             simulated_fill = gateway.fill_market_order(order, bar)
             decision = risk_manager.assess(
                 order,
@@ -399,6 +423,39 @@ class BacktestEngine:
             )
             self._strategy.on_order(context, fill_update)
             self._strategy.on_trade(context, simulated_fill)
+            if order.position_effect is PositionEffect.CLOSE and active_trade is not None:
+                record = trade_records[active_trade.record_index]
+                entry_cost = record.entry_price * record.quantity + record.entry_fee
+                price_pnl = (simulated_fill.price - record.entry_price) * record.quantity
+                if record.position_side is PositionSide.SHORT:
+                    price_pnl = -price_pnl
+                net_return = quantize_decimal(
+                    (price_pnl - record.entry_fee - simulated_fill.fee) / entry_cost
+                )
+                trade_records[active_trade.record_index] = replace(
+                    record,
+                    status=TradeStatus.CLOSED,
+                    exit_trigger_bar_open_time=bar.open_time,
+                    exit_time=simulated_fill.filled_at,
+                    exit_price=simulated_fill.price,
+                    exit_fee=simulated_fill.fee,
+                    exit_reason=order.reason or "strategy_exit",
+                    fill_assumption="strategy_exit_next_open",
+                    return_rate=net_return,
+                    holding_bars=bar_sequence - active_trade.entry_bar_sequence,
+                    exit_intent_id=order.intent_id,
+                    exit_client_order_id=order.client_order_id,
+                    exit_broker_order_id=simulated_fill.broker_order_id,
+                    exit_fill_id=simulated_fill.fill_id,
+                    delayed_reason=order.delayed_reason,
+                    delayed_from=(
+                        order.source_bar_close_time if order.delayed_reason is not None else None
+                    ),
+                    delayed_until=bar.open_time if order.delayed_reason is not None else None,
+                    delayed_seconds=order.delayed_seconds,
+                    delayed_bars=order.delayed_bars,
+                )
+                active_trade = None
             if creates_trade:
                 source_bar_open_time = order.source_bar_open_time
                 source_bar_close_time = order.source_bar_close_time
@@ -442,6 +499,11 @@ class BacktestEngine:
                     entry_client_order_id=order.client_order_id,
                     entry_broker_order_id=simulated_fill.broker_order_id,
                     entry_fill_id=simulated_fill.fill_id,
+                    delayed_reason=order.delayed_reason,
+                    delayed_from=order.source_bar_close_time if order.delayed_reason else None,
+                    delayed_until=bar.open_time if order.delayed_reason else None,
+                    delayed_seconds=order.delayed_seconds,
+                    delayed_bars=order.delayed_bars,
                 )
                 trade_records.append(record)
                 active_trade = TradePlan(
@@ -472,6 +534,13 @@ class BacktestEngine:
         if active_trade is None:
             return None
         trigger = self._protective_trigger(bar, active_trade)
+        # Platform-level protection is independent of strategy logic.  It is
+        # evaluated at the first valid bar open on/after the deadline.
+        deadline = active_trade.entry_fill.filled_at + timedelta(
+            hours=float(self._config.max_holding_hours)
+        )
+        if trigger is None and bar.open_time >= deadline:
+            trigger = (bar.open, "max_holding_time", "platform_max_holding_open")
         if trigger is None:
             return active_trade
         reference_price, exit_reason, fill_assumption = trigger
@@ -602,7 +671,12 @@ class BacktestEngine:
         pending_order_indexes: list[int],
         order_sequence: int,
         active_trade: TradePlan | None,
+        risk_manager: PreTradeRiskManager,
     ) -> int:
+        exit_pending = any(
+            order.status == OrderStatus.ACCEPTED and order.position_effect is PositionEffect.CLOSE
+            for order in orders
+        )
         for intent in intents:
             if not isinstance(intent, MarketOrderIntent):
                 raise ValueError("Phase 1 仅支持 MarketOrderIntent")
@@ -612,6 +686,57 @@ class BacktestEngine:
                 raise ValueError("意图 decided_at 必须等于当前 Bar 的 close_time")
             if intent.source_event_time != bar.close_time:
                 raise ValueError("意图 source_event_time 必须等于当前 Bar 的 close_time")
+            if (
+                self._config.instrument is not None
+                and self._config.instrument.market_type.value == "perpetual"
+                and intent.position_effect is PositionEffect.OPEN
+            ):
+                runtime_decision = risk_manager.allow_new_entries(context.portfolio)
+                sizing = (
+                    runtime_decision
+                    if runtime_decision.status == RiskDecisionStatus.REJECTED
+                    else risk_manager.size_entry(
+                        intent,
+                        reference_price=bar.open,
+                        account=context.portfolio,
+                    )
+                )
+                if sizing.status == RiskDecisionStatus.REJECTED:
+                    order_sequence += 1
+                    rejected_order = Order(
+                        intent_id=intent.intent_id,
+                        client_order_id=f"bt-order-{order_sequence:08d}",
+                        symbol=intent.symbol,
+                        side=intent.side,
+                        position_side=intent.position_side,
+                        position_effect=intent.position_effect,
+                        quantity=intent.quantity,
+                        created_at=bar.close_time,
+                        source_bar_open_time=bar.open_time,
+                        source_bar_close_time=bar.close_time,
+                        source_interval=bar.interval,
+                        reason=intent.reason,
+                        execution_algorithm=intent.execution_algorithm,
+                    )
+                    submitted = OrderUpdate(
+                        client_order_id=rejected_order.client_order_id,
+                        status=OrderStatus.SUBMITTED,
+                        updated_at=bar.close_time,
+                    )
+                    rejected_order = apply_order_update(rejected_order, submitted)
+                    rejected = OrderUpdate(
+                        client_order_id=rejected_order.client_order_id,
+                        status=OrderStatus.REJECTED,
+                        updated_at=bar.close_time,
+                        reason=f"risk:{sizing.reason}",
+                    )
+                    orders.append(apply_order_update(rejected_order, rejected))
+                    order_updates.extend((submitted, rejected))
+                    self._strategy.on_order(context, submitted)
+                    self._strategy.on_order(context, rejected)
+                    continue
+                assert sizing.approved_quantity is not None
+                intent = replace(intent, quantity=sizing.approved_quantity)
             if any(order.intent_id == intent.intent_id for order in orders):
                 raise ValueError("intent_id 不得重复")
             is_perpetual = (
@@ -621,7 +746,34 @@ class BacktestEngine:
             if intent.position_side is not PositionSide.LONG and not is_perpetual:
                 raise ValueError("现货回归引擎不执行 short；永续执行由后续任务接入")
             if intent.position_effect is PositionEffect.OPEN and active_trade is not None:
+                if exit_pending:
+                    order_sequence = self._reject_intent(
+                        intent,
+                        bar,
+                        context,
+                        orders,
+                        order_updates,
+                        order_sequence,
+                        "exit_pending",
+                    )
+                    continue
                 raise ValueError("当前 MVP 不支持活动交易期间再次开仓")
+            if intent.position_effect is PositionEffect.CLOSE and exit_pending:
+                order_sequence = self._reject_intent(
+                    intent,
+                    bar,
+                    context,
+                    orders,
+                    order_updates,
+                    order_sequence,
+                    "duplicate_exit_pending",
+                )
+                continue
+            if intent.position_effect is PositionEffect.CLOSE and active_trade is not None:
+                if intent.position_side is not active_trade.entry_order.position_side:
+                    raise ValueError("exit position_side must match the active trade")
+                if intent.quantity != active_trade.entry_fill.quantity:
+                    raise ValueError("exit quantity must fully close the active trade")
             if intent.position_effect is PositionEffect.OPEN and any(
                 order.status == OrderStatus.ACCEPTED
                 and order.stop_loss_pct is not None
@@ -646,6 +798,11 @@ class BacktestEngine:
                 stop_loss_pct=intent.stop_loss_pct,
                 take_profit_pct=intent.take_profit_pct,
                 execution_algorithm=intent.execution_algorithm,
+                trade_id=(
+                    active_trade.entry_order.trade_id
+                    if intent.position_effect is PositionEffect.CLOSE and active_trade is not None
+                    else None
+                ),
             )
             submitted_update = OrderUpdate(
                 client_order_id=order.client_order_id,
@@ -665,6 +822,52 @@ class BacktestEngine:
             pending_order_indexes.append(len(orders) - 1)
             self._strategy.on_order(context, submitted_update)
             self._strategy.on_order(context, accepted_update)
+            if intent.position_effect is PositionEffect.CLOSE:
+                exit_pending = True
+        return order_sequence
+
+    def _reject_intent(
+        self,
+        intent: MarketOrderIntent,
+        bar: Bar,
+        context: _BacktestContext,
+        orders: list[Order],
+        order_updates: list[OrderUpdate],
+        order_sequence: int,
+        reason: str,
+    ) -> int:
+        order_sequence += 1
+        order = Order(
+            intent_id=intent.intent_id,
+            client_order_id=f"bt-order-{order_sequence:08d}",
+            symbol=intent.symbol,
+            side=intent.side,
+            position_side=intent.position_side,
+            position_effect=intent.position_effect,
+            quantity=intent.quantity,
+            created_at=bar.close_time,
+            source_bar_open_time=bar.open_time,
+            source_bar_close_time=bar.close_time,
+            source_interval=bar.interval,
+            reason=intent.reason,
+            execution_algorithm=intent.execution_algorithm,
+        )
+        submitted = OrderUpdate(
+            client_order_id=order.client_order_id,
+            status=OrderStatus.SUBMITTED,
+            updated_at=bar.close_time,
+        )
+        order = apply_order_update(order, submitted)
+        rejected = OrderUpdate(
+            client_order_id=order.client_order_id,
+            status=OrderStatus.REJECTED,
+            updated_at=bar.close_time,
+            reason=reason,
+        )
+        orders.append(apply_order_update(order, rejected))
+        order_updates.extend((submitted, rejected))
+        self._strategy.on_order(context, submitted)
+        self._strategy.on_order(context, rejected)
         return order_sequence
 
     def _expire_pending_orders(
@@ -699,3 +902,14 @@ class BacktestEngine:
         return tuple(
             order.client_order_id for order in orders if order.status == OrderStatus.ACCEPTED
         )
+
+
+def _interval_seconds(interval: str) -> int:
+    """Return the replay interval duration used for delay accounting."""
+    if interval.endswith("m") and interval[:-1].isdigit():
+        return int(interval[:-1]) * 60
+    if interval.endswith("h") and interval[:-1].isdigit():
+        return int(interval[:-1]) * 3600
+    if interval.endswith("d") and interval[:-1].isdigit():
+        return int(interval[:-1]) * 86400
+    raise ValueError(f"unsupported interval: {interval}")

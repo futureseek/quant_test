@@ -31,7 +31,8 @@
   "execution": {
     "initial_cash": "10000.000000",
     "taker_fee_rate": "0.001000",
-    "slippage_bps": "5.000000"
+    "slippage_bps": "5.000000",
+    "max_holding_hours": "5"
   },
   "risk_config_path": "configs/risk.json",
   "output": {

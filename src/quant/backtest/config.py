@@ -12,7 +12,12 @@ from pathlib import Path
 from types import MappingProxyType
 
 from quant.backtest.risk import RiskConfig
-from quant.core._validation import decimal_value, require_non_blank, require_non_negative
+from quant.core._validation import (
+    decimal_value,
+    require_non_blank,
+    require_non_negative,
+    require_positive,
+)
 from quant.core.instruments import InstrumentSpec, MarketType
 
 
@@ -27,12 +32,16 @@ class BacktestConfig:
     risk_config: RiskConfig
     instrument: InstrumentSpec | None = None
     risk_config_path: Path | None = None
+    max_holding_hours: Decimal = Decimal("5")
 
     def __post_init__(self) -> None:
         for field_name in ("initial_cash", "taker_fee_rate", "slippage_bps"):
             value = decimal_value(getattr(self, field_name), field_name)
             object.__setattr__(self, field_name, value)
             require_non_negative(value, field_name)
+        max_holding_hours = decimal_value(self.max_holding_hours, "max_holding_hours")
+        require_positive(max_holding_hours, "max_holding_hours")
+        object.__setattr__(self, "max_holding_hours", max_holding_hours)
         require_non_blank(self.quote_currency, "quote_currency")
         if self.instrument is not None and self.instrument.quote_currency != self.quote_currency:
             raise ValueError("InstrumentSpec 的 quote_currency 必须与回测配置一致")
@@ -48,6 +57,7 @@ class BacktestConfig:
         slippage_bps: Decimal | int | float | str,
         risk_config_path: Path,
         instrument: InstrumentSpec | None = None,
+        max_holding_hours: Decimal | int | float | str = "5",
     ) -> BacktestConfig:
         """从风险 JSON 构建回测配置。"""
         risk_config = RiskConfig.from_json(risk_config_path)
@@ -59,6 +69,7 @@ class BacktestConfig:
             risk_config=risk_config,
             instrument=instrument,
             risk_config_path=risk_config_path,
+            max_holding_hours=decimal_value(max_holding_hours, "max_holding_hours"),
         )
 
 
@@ -218,6 +229,7 @@ class BacktestJobConfig:
                 slippage_bps=execution["slippage_bps"],
                 risk_config_path=_resolve_project_path(project_root, payload["risk_config_path"]),
                 instrument=resolved_instrument,
+                max_holding_hours=execution.get("max_holding_hours", "5"),
             )
             parameters = strategy.get("parameters", {})
             if not isinstance(parameters, dict):

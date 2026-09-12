@@ -109,6 +109,9 @@ class Order:
     stop_loss_pct: Decimal | None = None
     take_profit_pct: Decimal | None = None
     execution_algorithm: str = "immediate_market"
+    delayed_reason: str | None = None
+    delayed_seconds: int | None = None
+    delayed_bars: int | None = None
     schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -130,6 +133,12 @@ class Order:
             require_non_blank(self.trade_id, "trade_id")
         require_non_blank(self.client_order_id, "client_order_id")
         require_non_blank(self.execution_algorithm, "execution_algorithm")
+        if self.delayed_reason is not None:
+            require_non_blank(self.delayed_reason, "delayed_reason")
+        for field_name in ("delayed_seconds", "delayed_bars"):
+            value = getattr(self, field_name)
+            if value is not None and value < 0:
+                raise ValueError(f"{field_name} must not be negative")
         object.__setattr__(self, "side", OrderSide(self.side))
         object.__setattr__(self, "position_side", PositionSide(self.position_side))
         object.__setattr__(self, "position_effect", PositionEffect(self.position_effect))

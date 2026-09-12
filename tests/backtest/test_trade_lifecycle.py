@@ -1,10 +1,18 @@
+import csv
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from quant.backtest import BacktestConfig, BacktestEngine, HistoricalFeed, TradeStatus
+from quant.backtest import (
+    BacktestConfig,
+    BacktestEngine,
+    BacktestOutputConfig,
+    BacktestRecordWriter,
+    HistoricalFeed,
+    TradeStatus,
+)
 from quant.core import (
     Bar,
     CtaStrategy,
@@ -12,6 +20,7 @@ from quant.core import (
     MarketOrderIntent,
     MarketType,
     OrderSide,
+    OrderStatus,
     PositionEffect,
     PositionSide,
 )
@@ -48,6 +57,56 @@ class ProtectiveEntryStrategy(CtaStrategy):
                 take_profit_pct="0.1",
             )
         ]
+
+
+class StrategyExit(CtaStrategy):
+    name = "strategy_exit"
+
+    def __init__(self, *, also_enter: bool = False, duplicate_exit: bool = False) -> None:
+        self._also_enter = also_enter
+        self._duplicate_exit = duplicate_exit
+
+    def check_entry(self, ctx, bar, features):
+        if ctx.portfolio.positions:
+            return ()
+        return (self._intent(ctx, bar, PositionEffect.OPEN, "entry"),)
+
+    def check_exit(self, ctx, bar):
+        if not ctx.portfolio.positions:
+            return ()
+        intents = [self._intent(ctx, bar, PositionEffect.CLOSE, "strategy_signal")]
+        if self._duplicate_exit:
+            intents.append(self._intent(ctx, bar, PositionEffect.CLOSE, "duplicate"))
+        return tuple(intents)
+
+    def on_bar(self, ctx, bar):
+        decision = super().on_bar(ctx, bar)
+        if self._also_enter and ctx.portfolio.positions:
+            return list(decision.intents) + [
+                self._intent(ctx, bar, PositionEffect.OPEN, "blocked_reentry")
+            ]
+        return decision
+
+    def _intent(self, ctx, bar, effect, reason):
+        opening = effect is PositionEffect.OPEN
+        quantity = (
+            Decimal("1") if opening else next(iter(ctx.portfolio.positions.values())).quantity
+        )
+        return MarketOrderIntent(
+            intent_id=f"{reason}:{bar.close_time.isoformat()}",
+            strategy_name=self.name,
+            strategy_version="1",
+            decided_at=ctx.now,
+            source_event_time=bar.close_time,
+            symbol=bar.symbol,
+            side=OrderSide.BUY if opening else OrderSide.SELL,
+            position_side=PositionSide.LONG,
+            position_effect=effect,
+            quantity=quantity,
+            reason=reason,
+            stop_loss_pct="0.5" if opening else None,
+            take_profit_pct="0.5" if opening else None,
+        )
 
 
 @pytest.mark.parametrize(
@@ -125,6 +184,146 @@ def test_open_trade_has_no_exit_fields_at_end_of_backtest() -> None:
     assert result.final_portfolio.positions["BTCUSDT"].quantity == Decimal("1")
 
 
+def test_platform_max_holding_protection_exits_at_first_deadline_bar() -> None:
+    result = BacktestEngine(
+        HistoricalFeed(
+            _bars(
+                ("100", "105", "95", "100"),
+                ("100", "105", "95", "100"),
+            )
+        ),
+        ProtectiveEntryStrategy(),
+        _config_with_max_holding("0.05"),
+    ).run()
+
+    record = result.trade_records[0]
+    assert record.status == TradeStatus.CLOSED
+    assert record.exit_reason == "max_holding_time"
+    assert record.fill_assumption == "platform_max_holding_open"
+    assert record.exit_trigger_bar_open_time == datetime(2026, 1, 1, 0, 10, tzinfo=UTC)
+
+
+def test_entry_gap_is_recorded_as_delayed_execution() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    bars = (
+        _bars(("100", "100", "100", "100"), ("100", "100", "100", "100"))[0],
+        Bar(
+            symbol="BTCUSDT",
+            interval="5m",
+            open_time=start + timedelta(minutes=15),
+            close_time=start + timedelta(minutes=20),
+            open="100",
+            high="100",
+            low="100",
+            close="100",
+            volume="1",
+        ),
+    )
+    result = BacktestEngine(HistoricalFeed(bars), ProtectiveEntryStrategy(), make_config()).run()
+    record = result.trade_records[0]
+    assert record.delayed_reason == "missing_reliable_bar"
+    assert record.delayed_seconds == 600
+    assert record.delayed_bars == 2
+
+
+def test_strategy_exit_closes_trade_at_next_open() -> None:
+    result = BacktestEngine(
+        HistoricalFeed(_flat_bars(0, 5, 10)), StrategyExit(), make_config()
+    ).run()
+    record = result.trade_records[0]
+    assert record.status is TradeStatus.CLOSED
+    assert record.exit_reason == "strategy_signal"
+    assert record.fill_assumption == "strategy_exit_next_open"
+    assert record.exit_price == Decimal("100.000000")
+    assert record.delayed_reason is None
+    assert record.delayed_seconds is None
+    assert record.delayed_bars is None
+    exit_order = next(
+        order for order in result.orders if order.position_effect is PositionEffect.CLOSE
+    )
+    assert exit_order.trade_id == record.trade_id
+
+
+def test_strategy_exit_closes_perpetual_ledger_position() -> None:
+    result = BacktestEngine(
+        HistoricalFeed(_flat_bars(0, 5, 10)), StrategyExit(), _perpetual_config()
+    ).run()
+    record = result.trade_records[0]
+    assert record.status is TradeStatus.CLOSED
+    assert record.position_side is PositionSide.LONG
+    assert result.final_portfolio.positions == {}
+    assert result.final_portfolio.margin_used == Decimal("0.000000")
+
+
+def test_delayed_strategy_exit_uses_first_valid_open_and_is_auditable() -> None:
+    result = BacktestEngine(
+        HistoricalFeed(_flat_bars(0, 5, 20)), StrategyExit(), make_config()
+    ).run()
+    record = result.trade_records[0]
+    exit_order = next(
+        order for order in result.orders if order.position_effect is PositionEffect.CLOSE
+    )
+    assert record.status is TradeStatus.CLOSED
+    assert record.exit_time == datetime(2026, 1, 1, 0, 20, tzinfo=UTC)
+    assert record.delayed_reason == "missing_reliable_bar"
+    assert record.delayed_seconds == 600
+    assert record.delayed_bars == 2
+    assert exit_order.delayed_reason == record.delayed_reason
+    assert exit_order.delayed_seconds == record.delayed_seconds
+    assert exit_order.delayed_bars == record.delayed_bars
+
+
+def test_pending_exit_rejects_duplicate_exit_and_new_entry() -> None:
+    result = BacktestEngine(
+        HistoricalFeed(_flat_bars(0, 5, 10)),
+        StrategyExit(also_enter=True, duplicate_exit=True),
+        make_config(),
+    ).run()
+    rejected = [
+        update.reason for update in result.order_updates if update.status is OrderStatus.REJECTED
+    ]
+    assert rejected == ["duplicate_exit_pending", "exit_pending"]
+    assert len(result.fills) == 2
+    assert result.trade_records[0].status is TradeStatus.CLOSED
+
+
+def test_delayed_exit_fields_are_written_to_trade_and_order_csv(tmp_path: Path) -> None:
+    result = BacktestEngine(
+        HistoricalFeed(_flat_bars(0, 5, 20)), StrategyExit(), make_config()
+    ).run()
+    output = BacktestOutputConfig(
+        root=tmp_path,
+        run_id="delayed-exit",
+        kline_filename_template="{symbol}_{interval_code}.csv",
+        trade_record_filename="trades.csv",
+        order_record_filename="orders.csv",
+        overwrite=False,
+    )
+    paths = BacktestRecordWriter().write(result, output, symbol="BTCUSDT", interval="5m")
+    trade_row = next(csv.DictReader(paths["traderecord"].open(encoding="utf-8-sig")))
+    order_rows = list(csv.DictReader(paths["orderrecord"].open(encoding="utf-8-sig")))
+    exit_fill_row = next(
+        row for row in order_rows if row["position_effect"] == "close" and row["status"] == "filled"
+    )
+    assert trade_row["delayed_reason"] == "missing_reliable_bar"
+    assert trade_row["delayed_seconds"] == "600"
+    assert trade_row["delayed_bars"] == "2"
+    assert exit_fill_row["delayed_reason"] == "missing_reliable_bar"
+    assert exit_fill_row["delayed_seconds"] == "600"
+    assert exit_fill_row["delayed_bars"] == "2"
+
+
+def test_max_holding_does_not_exit_before_exact_five_hour_deadline() -> None:
+    result = BacktestEngine(
+        HistoricalFeed(_flat_bars(0, 5, 299, 305)),
+        ProtectiveEntryStrategy(),
+        _config_with_max_holding("5"),
+    ).run()
+    record = result.trade_records[0]
+    assert record.exit_reason == "max_holding_time"
+    assert record.exit_time == datetime(2026, 1, 1, 5, 5, tzinfo=UTC)
+
+
 def _run(bars: tuple[Bar, ...]):
     return BacktestEngine(HistoricalFeed(bars), ProtectiveEntryStrategy(), make_config()).run()
 
@@ -148,6 +347,49 @@ def _fee_config() -> BacktestConfig:
     )
 
 
+def _config_with_max_holding(hours: str) -> BacktestConfig:
+    return BacktestConfig.from_risk_json(
+        initial_cash="1000",
+        taker_fee_rate="0",
+        slippage_bps="0",
+        risk_config_path=Path("configs/risk.json"),
+        instrument=InstrumentSpec(
+            symbol="BTCUSDT",
+            base_currency="BTC",
+            quote_currency="USDT",
+            market_type=MarketType.SPOT,
+            price_tick_size="0.000001",
+            quantity_step="0.000001",
+            min_quantity="0.000001",
+            min_notional="0.000001",
+        ),
+        max_holding_hours=hours,
+    )
+
+
+def _perpetual_config() -> BacktestConfig:
+    base = make_config()
+    return BacktestConfig(
+        initial_cash=base.initial_cash,
+        quote_currency=base.quote_currency,
+        taker_fee_rate=base.taker_fee_rate,
+        slippage_bps=base.slippage_bps,
+        risk_config=base.risk_config,
+        instrument=InstrumentSpec(
+            symbol="BTCUSDT",
+            base_currency="BTC",
+            quote_currency="USDT",
+            market_type=MarketType.PERPETUAL,
+            contract_type="PERPETUAL",
+            margin_asset="USDT",
+            price_tick_size="0.01",
+            quantity_step="0.001",
+            min_quantity="0.001",
+            min_notional="0.001",
+        ),
+    )
+
+
 def _bars(
     second_bar: tuple[str, str, str, str], third_bar: tuple[str, str, str, str]
 ) -> tuple[Bar, ...]:
@@ -166,4 +408,22 @@ def _bars(
             volume="1",
         )
         for index, (open_price, high, low, close) in enumerate(values)
+    )
+
+
+def _flat_bars(*open_minutes: int) -> tuple[Bar, ...]:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    return tuple(
+        Bar(
+            symbol="BTCUSDT",
+            interval="5m",
+            open_time=start + timedelta(minutes=minute),
+            close_time=start + timedelta(minutes=minute + 5),
+            open="100",
+            high="100",
+            low="100",
+            close="100",
+            volume="1",
+        )
+        for minute in open_minutes
     )

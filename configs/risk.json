@@ -11,10 +11,13 @@
     "max_order_notional": null,
     "max_position_fraction": "1.0",
     "max_total_exposure_fraction": "1.0",
-    "enforce_instrument_rules": true
+    "enforce_instrument_rules": true,
+    "risk_per_trade_fraction": "0.0025",
+    "max_concurrent_positions": 2,
+    "max_leverage": "3"
   },
   "runtime_limits": {
-    "max_daily_loss_fraction": "0.03",
-    "max_drawdown_fraction": "0.15"
+    "max_daily_loss_fraction": "0.01",
+    "max_drawdown_fraction": "0.03"
   }
 }

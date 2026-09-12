@@ -74,10 +74,10 @@ def test_funding_enters_ledger_and_final_account_artifacts(tmp_path: Path) -> No
     result = BacktestEngine(HistoricalFeed(bars, aligned_data=aligned), LongOnce(), _config()).run()
 
     assert result.funding_records[0].cash_flow == Decimal("0")
-    assert result.funding_records[1].cash_flow == Decimal("-1")
-    assert result.final_portfolio.cash == Decimal("199")
-    assert result.final_portfolio.equity == Decimal("199")
-    assert result.final_portfolio.net_funding == Decimal("-1")
+    assert result.funding_records[1].cash_flow == Decimal("-0.01")
+    assert result.final_portfolio.cash == Decimal("199.99")
+    assert result.final_portfolio.equity == Decimal("199.99")
+    assert result.final_portfolio.net_funding == Decimal("-0.01")
 
     output = BacktestOutputConfig(
         root=tmp_path,
@@ -91,8 +91,8 @@ def test_funding_enters_ledger_and_final_account_artifacts(tmp_path: Path) -> No
     assert "funding:BTCUSDT:" in paths["fundingrecord"].read_text(encoding="utf-8-sig")
     summary = json.loads(paths["account_summary"].read_text(encoding="utf-8"))
     assert summary["initial_cash"] == "200.000000"
-    assert summary["cash"] == "199.000000"
-    assert summary["net_funding"] == "-1.000000"
+    assert summary["cash"] == "199.990000"
+    assert summary["net_funding"] == "-0.010000"
 
 
 def _bars() -> tuple[Bar, Bar]:
@@ -148,6 +148,6 @@ def _config() -> BacktestConfig:
             price_tick_size="0.01",
             quantity_step="0.001",
             min_quantity="0.001",
-            min_notional="10",
+            min_notional="0.001",
         ),
     )

@@ -170,6 +170,6 @@ def _perpetual_config() -> BacktestConfig:
             price_tick_size="0.01",
             quantity_step="0.001",
             min_quantity="0.001",
-            min_notional="10",
+            min_notional="0.001",
         ),
     )

@@ -45,6 +45,11 @@ class TradeRecord:
     exit_client_order_id: str | None = None
     exit_broker_order_id: str | None = None
     exit_fill_id: str | None = None
+    delayed_reason: str | None = None
+    delayed_from: datetime | None = None
+    delayed_until: datetime | None = None
+    delayed_seconds: int | None = None
+    delayed_bars: int | None = None
     schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -69,6 +74,16 @@ class TradeRecord:
             "entry_time",
         ):
             require_utc(getattr(self, field_name), field_name)
+        for field_name in ("delayed_from", "delayed_until"):
+            value = getattr(self, field_name)
+            if value is not None:
+                require_utc(value, field_name)
+        if self.delayed_reason is not None:
+            require_non_blank(self.delayed_reason, "delayed_reason")
+        for field_name in ("delayed_seconds", "delayed_bars"):
+            value = getattr(self, field_name)
+            if value is not None and value < 0:
+                raise ValueError(f"{field_name} must not be negative")
         for field_name in (
             "entry_price",
             "quantity",

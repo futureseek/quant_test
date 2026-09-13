@@ -125,8 +125,13 @@ class BacktestOutputConfig:
     overwrite: bool
     funding_record_filename: str = "fundingrecord.csv"
     account_summary_filename: str = "account_summary.json"
+    intent_record_filename: str = "intentrecord.csv"
+    risk_record_filename: str = "riskrecord.csv"
+    fill_record_filename: str = "fillrecord.csv"
 
     def __post_init__(self) -> None:
+        if self.overwrite:
+            raise ValueError("backtest run directories are immutable; overwrite must be false")
         for field_name in (
             "run_id",
             "kline_filename_template",
@@ -134,6 +139,9 @@ class BacktestOutputConfig:
             "order_record_filename",
             "funding_record_filename",
             "account_summary_filename",
+            "intent_record_filename",
+            "risk_record_filename",
+            "fill_record_filename",
         ):
             require_non_blank(getattr(self, field_name), field_name)
         if "{symbol}" not in self.kline_filename_template:
@@ -252,6 +260,11 @@ class BacktestJobConfig:
                     account_summary_filename=str(
                         output.get("account_summary_filename", "account_summary.json")
                     ),
+                    intent_record_filename=str(
+                        output.get("intent_record_filename", "intentrecord.csv")
+                    ),
+                    risk_record_filename=str(output.get("risk_record_filename", "riskrecord.csv")),
+                    fill_record_filename=str(output.get("fill_record_filename", "fillrecord.csv")),
                 ),
             )
         except (KeyError, TypeError, ValueError) as error:

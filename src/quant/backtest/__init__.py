@@ -20,7 +20,7 @@ from quant.backtest.historical_feed import (
     HistoricalFeed,
     InstrumentRulesSnapshot,
 )
-from quant.backtest.records import BacktestRecordWriter, KlineRecord
+from quant.backtest.records import BacktestRecordWriter, KlineRecord, validate_run_directory
 from quant.backtest.risk import RiskConfig
 from quant.backtest.runner import BacktestEngine, BacktestResult
 from quant.backtest.trades import TradeRecord
@@ -48,4 +48,5 @@ __all__ = [
     "RiskConfig",
     "TradeRecord",
     "TradeStatus",
+    "validate_run_directory",
 ]

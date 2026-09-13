@@ -82,6 +82,8 @@ def load_run_metadata(path: Path, *, expected_run_id: str) -> LoadedRunMetadata:
         raise ValueError(f"无法读取回测运行快照：{path}") from error
     if payload.get("schema_version") != 1 or payload.get("artifact_type") != "backtest_run":
         raise ValueError("run_manifest.json 不是受支持的回测运行快照")
+    if payload.get("status", "SUCCESS") != "SUCCESS":
+        raise ValueError("绩效模块只接受 SUCCESS 回测运行")
     try:
         run_id = _required_text(payload, "run_id")
         if run_id != expected_run_id:

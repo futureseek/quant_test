@@ -112,6 +112,11 @@ class Order:
     delayed_reason: str | None = None
     delayed_seconds: int | None = None
     delayed_bars: int | None = None
+    strategy_name: str | None = None
+    strategy_version: str | None = None
+    decided_at: datetime | None = None
+    source_event_time: datetime | None = None
+    requested_quantity: Decimal | None = None
     schema_version: int = TRADING_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -131,6 +136,14 @@ class Order:
             raise ValueError("source_interval 不得为空")
         if self.trade_id is not None:
             require_non_blank(self.trade_id, "trade_id")
+        for field_name in ("strategy_name", "strategy_version"):
+            value = getattr(self, field_name)
+            if value is not None:
+                require_non_blank(value, field_name)
+        for field_name in ("decided_at", "source_event_time"):
+            value = getattr(self, field_name)
+            if value is not None:
+                require_utc(value, field_name)
         require_non_blank(self.client_order_id, "client_order_id")
         require_non_blank(self.execution_algorithm, "execution_algorithm")
         if self.delayed_reason is not None:
@@ -149,6 +162,10 @@ class Order:
             converted = decimal_value(getattr(self, field_name), field_name)
             object.__setattr__(self, field_name, converted)
         require_positive(self.quantity, "quantity")
+        if self.requested_quantity is not None:
+            requested_quantity = decimal_value(self.requested_quantity, "requested_quantity")
+            object.__setattr__(self, "requested_quantity", requested_quantity)
+            require_positive(requested_quantity, "requested_quantity")
         require_non_negative(self.filled_quantity, "filled_quantity")
         if (self.stop_loss_pct is None) != (self.take_profit_pct is None):
             raise ValueError("stop_loss_pct 与 take_profit_pct 必须同时提供")

@@ -41,6 +41,9 @@
     "kline_filename_template": "{symbol}_{interval_code}_Kline.csv",
     "trade_record_filename": "traderecord.csv",
     "order_record_filename": "orderrecord.csv",
+    "intent_record_filename": "intentrecord.csv",
+    "risk_record_filename": "riskrecord.csv",
+    "fill_record_filename": "fillrecord.csv",
     "overwrite": false
   }
 }

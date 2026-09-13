@@ -358,11 +358,9 @@ class BacktestEngine:
             # the delay for audit/replay rather than treating it as expiry.
             delayed_seconds = 0
             delayed_bars = 0
-            if (
-                order.source_bar_close_time is not None
-                and bar.open_time > order.source_bar_close_time
-            ):
-                delayed_seconds = int((bar.open_time - order.source_bar_close_time).total_seconds())
+            expected_execution_time = _expected_execution_time(order)
+            if bar.open_time > expected_execution_time:
+                delayed_seconds = int((bar.open_time - expected_execution_time).total_seconds())
                 delayed_bars = max(1, delayed_seconds // _interval_seconds(bar.interval))
                 order = replace(
                     order,
@@ -449,7 +447,9 @@ class BacktestEngine:
                     exit_fill_id=simulated_fill.fill_id,
                     delayed_reason=order.delayed_reason,
                     delayed_from=(
-                        order.source_bar_close_time if order.delayed_reason is not None else None
+                        _expected_execution_time(order)
+                        if order.delayed_reason is not None
+                        else None
                     ),
                     delayed_until=bar.open_time if order.delayed_reason is not None else None,
                     delayed_seconds=order.delayed_seconds,
@@ -500,7 +500,7 @@ class BacktestEngine:
                     entry_broker_order_id=simulated_fill.broker_order_id,
                     entry_fill_id=simulated_fill.fill_id,
                     delayed_reason=order.delayed_reason,
-                    delayed_from=order.source_bar_close_time if order.delayed_reason else None,
+                    delayed_from=_expected_execution_time(order) if order.delayed_reason else None,
                     delayed_until=bar.open_time if order.delayed_reason else None,
                     delayed_seconds=order.delayed_seconds,
                     delayed_bars=order.delayed_bars,
@@ -560,6 +560,11 @@ class BacktestEngine:
             source_interval=bar.interval,
             reason=exit_reason,
             trade_id=active_trade.entry_order.trade_id,
+            strategy_name=self._strategy.name,
+            strategy_version=self._strategy.version,
+            decided_at=bar.open_time,
+            source_event_time=bar.open_time,
+            requested_quantity=active_trade.entry_fill.quantity,
         )
         submitted_update = OrderUpdate(
             client_order_id=order.client_order_id,
@@ -686,6 +691,7 @@ class BacktestEngine:
                 raise ValueError("意图 decided_at 必须等于当前 Bar 的 close_time")
             if intent.source_event_time != bar.close_time:
                 raise ValueError("意图 source_event_time 必须等于当前 Bar 的 close_time")
+            requested_quantity = intent.quantity
             if (
                 self._config.instrument is not None
                 and self._config.instrument.market_type.value == "perpetual"
@@ -717,6 +723,11 @@ class BacktestEngine:
                         source_interval=bar.interval,
                         reason=intent.reason,
                         execution_algorithm=intent.execution_algorithm,
+                        strategy_name=intent.strategy_name,
+                        strategy_version=intent.strategy_version,
+                        decided_at=intent.decided_at,
+                        source_event_time=intent.source_event_time,
+                        requested_quantity=requested_quantity,
                     )
                     submitted = OrderUpdate(
                         client_order_id=rejected_order.client_order_id,
@@ -803,6 +814,11 @@ class BacktestEngine:
                     if intent.position_effect is PositionEffect.CLOSE and active_trade is not None
                     else None
                 ),
+                strategy_name=intent.strategy_name,
+                strategy_version=intent.strategy_version,
+                decided_at=intent.decided_at,
+                source_event_time=intent.source_event_time,
+                requested_quantity=requested_quantity,
             )
             submitted_update = OrderUpdate(
                 client_order_id=order.client_order_id,
@@ -851,6 +867,11 @@ class BacktestEngine:
             source_interval=bar.interval,
             reason=intent.reason,
             execution_algorithm=intent.execution_algorithm,
+            strategy_name=intent.strategy_name,
+            strategy_version=intent.strategy_version,
+            decided_at=intent.decided_at,
+            source_event_time=intent.source_event_time,
+            requested_quantity=intent.quantity,
         )
         submitted = OrderUpdate(
             client_order_id=order.client_order_id,
@@ -913,3 +934,9 @@ def _interval_seconds(interval: str) -> int:
     if interval.endswith("d") and interval[:-1].isdigit():
         return int(interval[:-1]) * 86400
     raise ValueError(f"unsupported interval: {interval}")
+
+
+def _expected_execution_time(order: Order) -> datetime:
+    if order.source_bar_open_time is None or order.source_interval is None:
+        return order.created_at
+    return order.source_bar_open_time + timedelta(seconds=_interval_seconds(order.source_interval))

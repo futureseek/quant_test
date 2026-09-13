@@ -217,3 +217,15 @@
 - TRADE-007 专项覆盖现货与永续策略退出、连续/延迟成交、多个缺失 Bar、重复退出、新入场锁定、CSV 可复算和精确 5 小时边界；全量 175 项测试通过，Ruff lint/format 和 strict mypy 均通过。
 
 下一步：执行 `TRADE-008`，固化 Intent、风险决策、订单、成交、交易、账户、费用和资金费率事实及永续运行 Manifest。
+
+20260913
+
+- 按精简职责完成 `TRADE-008`：交易层只发布运行事实，不计算权益、回撤、Sharpe 或信号收益，也不持久化逐 Bar 账户快照；后续账户绩效改为由绩效模块按 UTC 日末标记价格采样。
+- 新增 `intentrecord.csv`，覆盖实际成交、风控/生命周期拒绝和到期未成交信号；`traderecord.csv` 继续只记录真实入场成交后的交易，避免拒绝信号污染交易次数、胜率和收益口径。
+- 新增 `riskrecord.csv` 与 `fillrecord.csv`，并保留 `orderrecord.csv`、`traderecord.csv`、`fundingrecord.csv`、K 线记录和单份 `account_summary.json`，通过 intent/order/fill/trade ID 独立追踪完整身份链。
+- `run_manifest.json` 状态固定为 `SUCCESS`，记录数据、策略、执行、风险、账户模式、源码哈希，以及每个产物的文件名、SHA-256、字节数、行数和时间覆盖；回测与风险配置副本随运行冻结。
+- 新增独立运行目录验证器；缺少 Manifest、非 SUCCESS 状态、文件缺失、哈希/大小/行数不一致均明确失败。运行目录禁止覆盖，失败或不确定运行不会被绩效模块作为正式输入。
+- 清理旧回测与旧绩效产物后，使用当前配置完成一次新格式真实数据回测：3,456 根 BTCUSDT 5m K 线、58 个 Intent、58 条风险决策、174 条订单状态、58 笔成交和 29 笔真实交易；10 项 Manifest 产物全部独立校验通过。
+- 全量 177 项测试通过，包含固定永续回测身份链产物验收；Ruff lint/format、strict mypy 和 Git 差异检查通过。
+
+下一步：建立应用服务与绩效输入版本；交易级绩效读取 traderecord，信号诊断读取 intent/risk/order，账户绩效按日末标记价格结合成交和资金费率重建。

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from quant.backtest.trades import TradeRecord
 from quant.core._validation import quantize_decimal
 from quant.core.events import Bar
 from quant.core.ledger import FundingRecord
-from quant.core.orders import OrderStatus
+from quant.core.orders import OrderStatus, OrderUpdate
 
 if TYPE_CHECKING:
     from quant.backtest.runner import BacktestResult
@@ -53,18 +54,164 @@ class BacktestRecordWriter:
         order_path = run_directory / output.order_record_filename
         funding_path = run_directory / output.funding_record_filename
         account_summary_path = run_directory / output.account_summary_filename
+        intent_path = run_directory / output.intent_record_filename
+        risk_path = run_directory / output.risk_record_filename
+        fill_path = run_directory / output.fill_record_filename
         self._write_klines(kline_path, result.kline_records, feature_columns)
         self._write_trades(trade_path, result.trade_records)
         self._write_orders(order_path, result, output.run_id)
         self._write_funding(funding_path, result.funding_records)
         self._write_account_summary(account_summary_path, result)
+        self._write_intents(intent_path, result)
+        self._write_risk_decisions(risk_path, result)
+        self._write_fills(fill_path, result)
         return {
             "kline": kline_path,
             "traderecord": trade_path,
             "orderrecord": order_path,
             "fundingrecord": funding_path,
             "account_summary": account_summary_path,
+            "intentrecord": intent_path,
+            "riskrecord": risk_path,
+            "fillrecord": fill_path,
         }
+
+    @staticmethod
+    def _write_intents(path: Path, result: BacktestResult) -> None:
+        fields = [
+            "schema_version",
+            "intent_id",
+            "strategy_name",
+            "strategy_version",
+            "decided_at",
+            "source_event_time",
+            "symbol",
+            "position_side",
+            "position_effect",
+            "side",
+            "requested_quantity",
+            "approved_quantity",
+            "reason",
+            "client_order_id",
+            "trade_id",
+            "final_status",
+            "final_reason",
+        ]
+        final_reasons = {
+            update.client_order_id: update.reason or "" for update in result.order_updates
+        }
+        rows = [
+            {
+                "schema_version": order.schema_version,
+                "intent_id": order.intent_id,
+                "strategy_name": order.strategy_name or "platform",
+                "strategy_version": order.strategy_version or "1",
+                "decided_at": _timestamp(order.decided_at or order.created_at),
+                "source_event_time": _timestamp(order.source_event_time or order.created_at),
+                "symbol": order.symbol,
+                "position_side": order.position_side.value,
+                "position_effect": order.position_effect.value,
+                "side": order.side.value,
+                "requested_quantity": _number(order.requested_quantity or order.quantity),
+                "approved_quantity": _number(order.quantity),
+                "reason": order.reason or "",
+                "client_order_id": order.client_order_id,
+                "trade_id": order.trade_id or "",
+                "final_status": order.status.value,
+                "final_reason": final_reasons.get(order.client_order_id, ""),
+            }
+            for order in result.orders
+        ]
+        _write_csv(path, fields, rows)
+
+    @staticmethod
+    def _write_risk_decisions(path: Path, result: BacktestResult) -> None:
+        fields = [
+            "schema_version",
+            "decision_sequence",
+            "intent_id",
+            "client_order_id",
+            "decision_status",
+            "reason",
+            "requested_quantity",
+            "approved_quantity",
+            "evaluated_at",
+        ]
+        updates: dict[str, list[OrderUpdate]] = {
+            order.client_order_id: [] for order in result.orders
+        }
+        for update in result.order_updates:
+            updates[update.client_order_id].append(update)
+        rows = []
+        for sequence, order in enumerate(result.orders, start=1):
+            rejected = next(
+                (
+                    update
+                    for update in updates[order.client_order_id]
+                    if update.status is OrderStatus.REJECTED
+                ),
+                None,
+            )
+            evaluated_at = (
+                rejected.updated_at
+                if rejected is not None
+                else updates[order.client_order_id][0].updated_at
+            )
+            rows.append(
+                {
+                    "schema_version": order.schema_version,
+                    "decision_sequence": sequence,
+                    "intent_id": order.intent_id,
+                    "client_order_id": order.client_order_id,
+                    "decision_status": "rejected" if rejected is not None else "approved",
+                    "reason": rejected.reason or "" if rejected is not None else "",
+                    "requested_quantity": _number(order.requested_quantity or order.quantity),
+                    "approved_quantity": _number(None if rejected is not None else order.quantity),
+                    "evaluated_at": _timestamp(evaluated_at),
+                }
+            )
+        _write_csv(path, fields, rows)
+
+    @staticmethod
+    def _write_fills(path: Path, result: BacktestResult) -> None:
+        fields = [
+            "schema_version",
+            "fill_id",
+            "intent_id",
+            "client_order_id",
+            "broker_order_id",
+            "trade_id",
+            "symbol",
+            "side",
+            "position_side",
+            "position_effect",
+            "quantity",
+            "reference_price",
+            "price",
+            "fee",
+            "filled_at",
+        ]
+        rows = [
+            {
+                "schema_version": fill.schema_version,
+                "fill_id": fill.fill_id,
+                "intent_id": fill.intent_id,
+                "client_order_id": fill.client_order_id,
+                "broker_order_id": fill.broker_order_id,
+                "trade_id": fill.trade_id or "",
+                "symbol": fill.symbol,
+                "side": fill.side.value,
+                "position_side": fill.position_side.value,
+                "position_effect": fill.position_effect.value,
+                "quantity": _number(fill.quantity),
+                "reference_price": _number(fill.reference_price),
+                "price": _number(fill.price),
+                "fee": _number(fill.fee),
+                "filled_at": _timestamp(fill.filled_at),
+            }
+            for fill in result.fills
+        ]
+        _write_csv(path, fields, rows)
 
     @staticmethod
     def write_run_manifest(
@@ -81,6 +228,21 @@ class BacktestRecordWriter:
             json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        return path
+
+    @staticmethod
+    def write_input_snapshot(
+        output: BacktestOutputConfig,
+        source: Path,
+        filename: str,
+    ) -> Path:
+        """Freeze one configuration input inside the immutable run directory."""
+        if Path(filename).name != filename:
+            raise ValueError("input snapshot filename must be local to the run directory")
+        path = output.run_directory / filename
+        if path.exists():
+            raise FileExistsError(f"input snapshot already exists: {path}")
+        path.write_bytes(source.read_bytes())
         return path
 
     @staticmethod
@@ -361,3 +523,46 @@ def _timestamp(value: datetime | None) -> str:
 
 def _number(value: Decimal | None) -> str:
     return "" if value is None else f"{quantize_decimal(value):f}"
+
+
+def validate_run_directory(run_directory: Path) -> dict[str, object]:
+    """Validate a successful immutable run and every declared artifact."""
+    manifest_path = run_directory / "run_manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("run_manifest.json is missing or invalid") from error
+    if not isinstance(manifest, dict) or manifest.get("status") != "SUCCESS":
+        raise ValueError("only SUCCESS backtest runs are publishable")
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, dict) or not artifacts:
+        raise ValueError("run manifest has no artifact declarations")
+    for name, value in artifacts.items():
+        if not isinstance(name, str) or not isinstance(value, dict):
+            raise ValueError("invalid artifact declaration")
+        filename = value.get("filename")
+        if not isinstance(filename, str) or Path(filename).name != filename:
+            raise ValueError(f"invalid artifact filename: {name}")
+        path = run_directory / filename
+        if not path.is_file():
+            raise ValueError(f"missing run artifact: {filename}")
+        if value.get("sha256") != _file_sha256(path):
+            raise ValueError(f"run artifact hash mismatch: {filename}")
+        if value.get("byte_size") != path.stat().st_size:
+            raise ValueError(f"run artifact size mismatch: {filename}")
+        if filename.endswith(".csv"):
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                row_count = sum(1 for _ in csv.DictReader(handle))
+        else:
+            row_count = 1
+        if value.get("row_count") != row_count:
+            raise ValueError(f"run artifact row count mismatch: {filename}")
+    return manifest
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()

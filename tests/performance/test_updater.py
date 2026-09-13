@@ -146,6 +146,17 @@ def test_update_performance_supports_no_closed_trades(tmp_path: Path) -> None:
     assert summary["min_holding_bars"] is None
 
 
+def test_update_performance_rejects_failed_backtest_run(tmp_path: Path) -> None:
+    config_path = _write_fixture_run(tmp_path, [_trade_row("trade-open", "buy", status="open")])
+    manifest_path = tmp_path / "reports/backtests/fixture-run/run_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = "FAILED"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="SUCCESS"):
+        update_performance(PerformanceJobConfig.from_json(config_path))
+
+
 def _write_fixture_run(tmp_path: Path, rows: list[dict[str, str]]) -> Path:
     run_id = "fixture-run"
     backtest_directory = tmp_path / "reports" / "backtests" / run_id

@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 
 from quant.performance import PerformanceJobConfig, update_performance
+from quant.performance.calculator import calculate_account_metrics
 
 
 def test_update_performance_writes_long_short_open_trade_parquet(tmp_path: Path) -> None:
@@ -67,6 +68,8 @@ def test_update_performance_writes_long_short_open_trade_parquet(tmp_path: Path)
     assert opened["calculated_return_rate"] is None
     manifest = json.loads(result.paths["manifest"].read_text(encoding="utf-8"))
     assert manifest["calculation_scope"]["account_equity_metrics_included"] is False
+    assert manifest["performance_version"] == "1.0"
+    assert "artifact_names" in manifest["source"]
 
 
 def test_versioned_trade_record_uses_explicit_sides_and_identity_chain(tmp_path: Path) -> None:
@@ -155,6 +158,38 @@ def test_update_performance_rejects_failed_backtest_run(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="SUCCESS"):
         update_performance(PerformanceJobConfig.from_json(config_path))
+
+
+def test_update_performance_rejects_tampered_declared_artifact(tmp_path: Path) -> None:
+    config_path = _write_fixture_run(tmp_path, [_trade_row("trade-open", "buy", status="open")])
+    run_dir = tmp_path / "reports/backtests/fixture-run"
+    trade_path = run_dir / "traderecord.csv"
+    manifest = json.loads((run_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    manifest["status"] = "SUCCESS"
+    manifest["artifacts"] = {
+        "traderecord": {
+            "filename": "traderecord.csv",
+            "sha256": "0" * 64,
+        }
+    }
+    (run_dir / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    trade_path.write_text(trade_path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="哈希不一致"):
+        update_performance(PerformanceJobConfig.from_json(config_path))
+
+
+def test_account_metrics_handle_single_point_and_zero_equity() -> None:
+    assert calculate_account_metrics([])["max_drawdown"] is None
+    single = calculate_account_metrics(
+        [{"equity": Decimal("100"), "daily_return": None, "drawdown": Decimal("0")}]
+    )
+    assert single["ending_equity"] == Decimal("100.000000")
+    assert single["daily_volatility"] is None
+    zero = calculate_account_metrics(
+        [{"equity": Decimal("0"), "daily_return": None, "drawdown": None}]
+    )
+    assert zero["total_return"] is None
 
 
 def _write_fixture_run(tmp_path: Path, rows: list[dict[str, str]]) -> Path:

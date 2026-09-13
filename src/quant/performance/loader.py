@@ -74,6 +74,48 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def load_run_artifact_paths(manifest_path: Path, *, expected_run_id: str) -> dict[str, Path]:
+    """Resolve and verify the immutable artifacts declared by a backtest manifest."""
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"无法读取运行 Manifest：{manifest_path}") from error
+    if payload.get("run_id") != expected_run_id:
+        raise ValueError("运行 Manifest 的 run_id 不一致")
+    if payload.get("status", "SUCCESS") != "SUCCESS":
+        raise ValueError("绩效模块只接受 SUCCESS 回测运行")
+    declarations = payload.get("artifacts")
+    if declarations is None:
+        return {}
+    if not isinstance(declarations, dict):
+        raise ValueError("运行 Manifest artifacts 必须是对象")
+    result: dict[str, Path] = {}
+    run_directory = manifest_path.parent
+    for name, declaration in declarations.items():
+        if not isinstance(name, str) or not isinstance(declaration, dict):
+            raise ValueError("运行 Manifest artifacts 声明无效")
+        filename = declaration.get("filename")
+        if not isinstance(filename, str) or Path(filename).name != filename:
+            raise ValueError(f"运行产物文件名无效：{name}")
+        path = run_directory / filename
+        if not path.is_file():
+            raise ValueError(f"运行产物缺失：{filename}")
+        declared_hash = declaration.get("sha256")
+        if not isinstance(declared_hash, str) or declared_hash != file_sha256(path):
+            raise ValueError(f"运行产物哈希不一致：{filename}")
+        declared_size = declaration.get("byte_size")
+        if declared_size is not None and declared_size != path.stat().st_size:
+            raise ValueError(f"运行产物大小不一致：{filename}")
+        declared_rows = declaration.get("row_count")
+        if declared_rows is not None and filename.endswith(".csv"):
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                actual_rows = sum(1 for _ in csv.DictReader(handle))
+            if declared_rows != actual_rows:
+                raise ValueError(f"运行产物行数不一致：{filename}")
+        result[name] = path
+    return result
+
+
 def load_run_metadata(path: Path, *, expected_run_id: str) -> LoadedRunMetadata:
     """读取回测输出时固化的运行快照，拒绝依赖可变配置文件。"""
     try:

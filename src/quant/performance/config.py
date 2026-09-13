@@ -21,11 +21,26 @@ class PerformanceSourceConfig:
     run_id: str
     trade_record_filename: str
     run_manifest_filename: str
+    intent_record_filename: str = "intentrecord.csv"
+    risk_record_filename: str = "riskrecord.csv"
+    order_record_filename: str = "orderrecord.csv"
+    fill_record_filename: str = "fillrecord.csv"
+    funding_record_filename: str = "fundingrecord.csv"
+    account_summary_filename: str = "account_summary.json"
 
     def __post_init__(self) -> None:
         require_non_blank(self.source_type, "source_type")
         require_non_blank(self.run_id, "run_id")
-        for field_name in ("trade_record_filename", "run_manifest_filename"):
+        for field_name in (
+            "trade_record_filename",
+            "run_manifest_filename",
+            "intent_record_filename",
+            "risk_record_filename",
+            "order_record_filename",
+            "fill_record_filename",
+            "funding_record_filename",
+            "account_summary_filename",
+        ):
             _require_filename(getattr(self, field_name), field_name)
         if self.source_type != "backtest":
             raise ValueError("当前仅支持 source.type=backtest")
@@ -51,6 +66,7 @@ class PerformanceOutputConfig:
     summary_filename: str
     trade_filename: str
     manifest_filename: str
+    performance_version: str = "1.0"
 
     def __post_init__(self) -> None:
         for field_name in ("summary_filename", "trade_filename", "manifest_filename"):
@@ -102,6 +118,20 @@ class PerformanceJobConfig:
                     run_manifest_filename=str(
                         source.get("run_manifest_filename", "run_manifest.json")
                     ),
+                    intent_record_filename=str(
+                        source.get("intent_record_filename", "intentrecord.csv")
+                    ),
+                    risk_record_filename=str(source.get("risk_record_filename", "riskrecord.csv")),
+                    order_record_filename=str(
+                        source.get("order_record_filename", "orderrecord.csv")
+                    ),
+                    fill_record_filename=str(source.get("fill_record_filename", "fillrecord.csv")),
+                    funding_record_filename=str(
+                        source.get("funding_record_filename", "fundingrecord.csv")
+                    ),
+                    account_summary_filename=str(
+                        source.get("account_summary_filename", "account_summary.json")
+                    ),
                 ),
                 output=PerformanceOutputConfig(
                     root=_resolve_project_path(project_root, output["root"]),
@@ -110,6 +140,7 @@ class PerformanceJobConfig:
                     ),
                     trade_filename=str(output.get("trade_filename", "trade_performance.parquet")),
                     manifest_filename=str(output.get("manifest_filename", "manifest.json")),
+                    performance_version=str(output.get("performance_version", "1.0")),
                 ),
                 raw_payload=payload,
             )

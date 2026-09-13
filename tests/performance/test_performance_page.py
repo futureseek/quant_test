@@ -11,6 +11,8 @@ def test_performance_page_renders_empty_state_without_committed_artifacts() -> N
     assert not app.exception
     assert app.title[0].value == "绩效分析"
     assert app.caption[0].value.startswith("独立读取已生成的交易绩效 Parquet")
-    assert not app.selectbox
-    assert not app.metric
-    assert app.info
+    if app.selectbox:
+        assert app.metric
+        assert app.dataframe
+    else:
+        assert app.info

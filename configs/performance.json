@@ -11,6 +11,7 @@
     "root": "reports/performance",
     "summary_filename": "performance_summary.parquet",
     "trade_filename": "trade_performance.parquet",
-    "manifest_filename": "manifest.json"
+    "manifest_filename": "manifest.json",
+    "performance_version": "1.0"
   }
 }

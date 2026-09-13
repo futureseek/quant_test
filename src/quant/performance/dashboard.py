@@ -10,6 +10,7 @@ import polars as pl
 
 SUMMARY_FILENAME = "performance_summary.parquet"
 TRADE_FILENAME = "trade_performance.parquet"
+DAILY_EQUITY_FILENAME = "daily_equity.parquet"
 
 _SUMMARY_COLUMNS = frozenset(
     {
@@ -65,6 +66,7 @@ class PerformanceRun:
     run_id: str
     summary_path: Path
     trade_path: Path
+    daily_equity_path: Path | None = None
 
 
 def discover_runs(root: Path) -> tuple[PerformanceRun, ...]:
@@ -80,6 +82,9 @@ def discover_runs(root: Path) -> tuple[PerformanceRun, ...]:
                     run_id=summary_path.parent.name,
                     summary_path=summary_path,
                     trade_path=trade_path,
+                    daily_equity_path=(summary_path.parent / DAILY_EQUITY_FILENAME)
+                    if (summary_path.parent / DAILY_EQUITY_FILENAME).is_file()
+                    else None,
                 )
             )
     return tuple(sorted(runs, key=lambda item: item.run_id, reverse=True))
@@ -114,6 +119,19 @@ def read_trades(
     if exit_reasons:
         frame = frame.filter(pl.col("exit_reason").is_in(exit_reasons))
     return frame.sort("entry_time")
+
+
+def read_daily_equity(run: PerformanceRun) -> pl.DataFrame:
+    """Read optional daily account equity produced by PERF-002."""
+    if run.daily_equity_path is None:
+        return pl.DataFrame()
+    frame = pl.read_parquet(run.daily_equity_path)
+    _require_columns(
+        frame,
+        frozenset({"date", "equity", "daily_return", "drawdown"}),
+        run.daily_equity_path,
+    )
+    return frame.sort("date")
 
 
 def filter_options(frame: pl.DataFrame, column: str) -> tuple[str, ...]:

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 
@@ -81,6 +82,8 @@ def calculate_summary_row(
     generated_at: datetime,
     source_traderecord_sha256: str,
     metrics_spec_version: str,
+    daily_equity_rows: Sequence[Mapping[str, object]] = (),
+    turnover_notional: Decimal | None = None,
 ) -> dict[str, object]:
     """汇总已闭合交易；未闭合交易只计数，不参与收益统计。"""
     closed = [record for record in records if record.raw.status == TradeStatus.CLOSED]
@@ -101,6 +104,9 @@ def calculate_summary_row(
     net_pnls = [_decimal_required(record.net_pnl) for record in closed]
     total_losses = _sum_or_zero([_decimal_required(record.net_pnl) for record in losers])
     total_wins = _sum_or_zero([_decimal_required(record.net_pnl) for record in winners])
+    account_metrics = calculate_account_metrics(
+        daily_equity_rows, turnover_notional=turnover_notional
+    )
     return {
         "run_id": metadata.run_id,
         "source_type": source_type,
@@ -145,7 +151,66 @@ def calculate_summary_row(
             dict(sorted(fill_assumptions.items())), ensure_ascii=False, separators=(",", ":")
         ),
         "source_traderecord_sha256": source_traderecord_sha256,
+        **account_metrics,
     }
+
+
+def calculate_account_metrics(
+    rows: Sequence[Mapping[str, object]], *, turnover_notional: Decimal | None = None
+) -> dict[str, Decimal | None]:
+    """Calculate account-level metrics from UTC daily equity points."""
+    if not rows:
+        return {
+            "ending_equity": None,
+            "total_return": None,
+            "annualized_return": None,
+            "daily_volatility": None,
+            "sharpe_ratio": None,
+            "max_drawdown": None,
+            "turnover": None,
+        }
+    equities = [Decimal(str(row["equity"])) for row in rows]
+    initial = equities[0]
+    ending = equities[-1]
+    total_return = None if initial == 0 else quantize_decimal(ending / initial - Decimal("1"))
+    daily_returns = [
+        Decimal(str(row["daily_return"])) for row in rows[1:] if row["daily_return"] is not None
+    ]
+    volatility = _decimal_stddev(daily_returns)
+    sharpe = None
+    if volatility is not None and volatility > 0 and daily_returns:
+        sharpe = quantize_decimal(
+            (sum(daily_returns, Decimal("0")) / Decimal(len(daily_returns)))
+            / volatility
+            * Decimal(str(math.sqrt(365)))
+        )
+    annualized = None
+    if total_return is not None and len(equities) > 1 and initial > 0 and ending > 0:
+        annualized = quantize_decimal(
+            Decimal(str((float(ending / initial)) ** (365 / (len(equities) - 1)) - 1))
+        )
+    drawdowns = [Decimal(str(row["drawdown"])) for row in rows if row["drawdown"] is not None]
+    return {
+        "ending_equity": quantize_decimal(ending),
+        "total_return": total_return,
+        "annualized_return": annualized,
+        "daily_volatility": volatility,
+        "sharpe_ratio": sharpe,
+        "max_drawdown": min(drawdowns) if drawdowns else None,
+        "turnover": (
+            None
+            if turnover_notional is None or not equities or sum(equities) == 0
+            else quantize_decimal(turnover_notional / (sum(equities) / Decimal(len(equities))))
+        ),
+    }
+
+
+def _decimal_stddev(values: Sequence[Decimal]) -> Decimal | None:
+    if len(values) < 2:
+        return None
+    mean = sum(values, Decimal("0")) / Decimal(len(values))
+    variance = sum((value - mean) ** 2 for value in values) / Decimal(len(values) - 1)
+    return quantize_decimal(Decimal(str(math.sqrt(float(variance)))))
 
 
 def _decimal_required(value: Decimal | None) -> Decimal:

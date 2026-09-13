@@ -266,6 +266,8 @@ experiment_id
 
 ## 10. Streamlit 和应用服务
 
+PERF-001 阶段不改变现有 Streamlit 页面布局或交互。页面继续只读取已经生成的绩效 Parquet；新的输入校验和版本化目录先在绩效服务层完成，待 PERF-002/003 产出日度权益、信号诊断和归因结果后再扩展页面。
+
 绩效核心提供可测试的应用服务，CLI 和 Streamlit 共同调用：
 
 ```text

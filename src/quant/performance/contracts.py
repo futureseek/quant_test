@@ -16,6 +16,22 @@ METRICS_SPEC_VERSION: Final = "1.0"
 DECIMAL_TYPE: Final = pl.Decimal(precision=38, scale=6)
 PolarsSchemaType: TypeAlias = pl.DataType | type[pl.DataType]
 
+DAILY_EQUITY_SCHEMA: Final[dict[str, PolarsSchemaType]] = {
+    "run_id": pl.String,
+    "date": pl.Date,
+    "quote_currency": pl.String,
+    "initial_cash": pl.Decimal(precision=38, scale=6),
+    "cash": pl.Decimal(precision=38, scale=6),
+    "unrealized_pnl": pl.Decimal(precision=38, scale=6),
+    "realized_pnl": pl.Decimal(precision=38, scale=6),
+    "fees": pl.Decimal(precision=38, scale=6),
+    "funding_cash_flow": pl.Decimal(precision=38, scale=6),
+    "equity": pl.Decimal(precision=38, scale=6),
+    "daily_return": pl.Decimal(precision=38, scale=6),
+    "high_water_mark": pl.Decimal(precision=38, scale=6),
+    "drawdown": pl.Decimal(precision=38, scale=6),
+}
+
 
 class TradeResult(StrEnum):
     """仅对已平仓交易定义的结果分类。"""
@@ -101,6 +117,13 @@ PERFORMANCE_SUMMARY_SCHEMA: Final[dict[str, PolarsSchemaType]] = {
     "exit_reason_counts_json": pl.String,
     "fill_assumption_counts_json": pl.String,
     "source_traderecord_sha256": pl.String,
+    "ending_equity": DECIMAL_TYPE,
+    "total_return": DECIMAL_TYPE,
+    "annualized_return": DECIMAL_TYPE,
+    "daily_volatility": DECIMAL_TYPE,
+    "sharpe_ratio": DECIMAL_TYPE,
+    "max_drawdown": DECIMAL_TYPE,
+    "turnover": DECIMAL_TYPE,
 }
 
 

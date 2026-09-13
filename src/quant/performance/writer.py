@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 
 from quant.performance.contracts import (
+    DAILY_EQUITY_SCHEMA,
     PERFORMANCE_SUMMARY_SCHEMA,
     TRADE_PERFORMANCE_SCHEMA,
     PolarsSchemaType,
@@ -34,12 +35,15 @@ def write_performance_artifacts(
     summary_row: Mapping[str, object],
     trade_rows: list[Mapping[str, object]],
     manifest: Mapping[str, Any],
+    daily_equity_rows: Sequence[Mapping[str, object]] | None = None,
+    daily_equity_filename: str = "daily_equity.parquet",
 ) -> dict[str, Path]:
     """先在同目录写临时文件，再逐文件原子替换正式产物。"""
     output_directory.mkdir(parents=True, exist_ok=True)
     summary_path = output_directory / summary_filename
     trade_path = output_directory / trade_filename
     manifest_path = output_directory / manifest_filename
+    daily_equity_path = output_directory / daily_equity_filename
     temporary_paths: list[Path] = []
     try:
         summary_temp = _temporary_path(output_directory, summary_filename)
@@ -60,11 +64,22 @@ def write_performance_artifacts(
         temporary_paths.remove(trade_temp)
         os.replace(manifest_temp, manifest_path)
         temporary_paths.remove(manifest_temp)
+        if daily_equity_rows is not None:
+            daily_temp = _temporary_path(output_directory, daily_equity_filename)
+            temporary_paths.append(daily_temp)
+            dataframe_from_rows(list(daily_equity_rows), DAILY_EQUITY_SCHEMA).write_parquet(
+                daily_temp
+            )
+            os.replace(daily_temp, daily_equity_path)
+            temporary_paths.remove(daily_temp)
     finally:
         for path in temporary_paths:
             if path.exists():
                 path.unlink()
-    return {"summary": summary_path, "trades": trade_path, "manifest": manifest_path}
+    result = {"summary": summary_path, "trades": trade_path, "manifest": manifest_path}
+    if daily_equity_rows is not None:
+        result["daily_equity"] = daily_equity_path
+    return result
 
 
 def _temporary_path(directory: Path, filename: str) -> Path:

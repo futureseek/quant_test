@@ -4,12 +4,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 from quant.performance.calculator import calculate_summary_row, calculate_trade_performance
 from quant.performance.config import PerformanceJobConfig
 from quant.performance.contracts import METRICS_SPEC_VERSION
-from quant.performance.loader import file_sha256, load_run_metadata, load_trade_records
+from quant.performance.daily import calculate_daily_equity
+from quant.performance.loader import (
+    file_sha256,
+    load_run_artifact_paths,
+    load_run_metadata,
+    load_trade_records,
+)
 from quant.performance.writer import write_performance_artifacts
 
 
@@ -29,8 +36,21 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
         config.source.run_manifest_path,
         expected_run_id=config.source.run_id,
     )
+    artifact_paths = load_run_artifact_paths(
+        config.source.run_manifest_path,
+        expected_run_id=config.source.run_id,
+    )
     raw_records = load_trade_records(config.source.trade_record_path, metadata)
     calculated_records = tuple(calculate_trade_performance(record) for record in raw_records)
+    daily_rows = None
+    if "kline" in artifact_paths:
+        daily_rows = calculate_daily_equity(
+            run_id=metadata.run_id,
+            metadata=metadata,
+            trades=calculated_records,
+            kline_path=artifact_paths["kline"],
+            funding_path=artifact_paths.get("fundingrecord"),
+        )
     generated_at = datetime.now(UTC)
     trade_hash = file_sha256(config.source.trade_record_path)
     summary_row = calculate_summary_row(
@@ -40,12 +60,18 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
         generated_at=generated_at,
         source_traderecord_sha256=trade_hash,
         metrics_spec_version=METRICS_SPEC_VERSION,
+        daily_equity_rows=daily_rows or (),
+        turnover_notional=sum(
+            (record.entry_notional + (record.exit_notional or 0) for record in calculated_records),
+            Decimal("0"),
+        ),
     )
     output_directory = config.output.run_directory(metadata.run_id)
     manifest = {
         "schema_version": 1,
         "artifact_type": "performance_update",
         "metrics_spec_version": METRICS_SPEC_VERSION,
+        "performance_version": config.output.performance_version,
         "generated_at": generated_at.isoformat().replace("+00:00", "Z"),
         "run_id": metadata.run_id,
         "source": {
@@ -54,16 +80,24 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
             "traderecord_sha256": trade_hash,
             "run_manifest_path": str(config.source.run_manifest_path),
             "run_manifest_sha256": metadata.manifest_sha256,
+            "artifact_names": sorted(artifact_paths),
+            "artifact_sha256": {
+                name: file_sha256(path) for name, path in sorted(artifact_paths.items())
+            },
         },
         "output": {
             "summary_path": str(output_directory / config.output.summary_filename),
             "trade_path": str(output_directory / config.output.trade_filename),
+            "daily_equity_path": (
+                str(output_directory / "daily_equity.parquet") if daily_rows is not None else None
+            ),
         },
         "config": dict(config.raw_payload),
         "calculation_scope": {
             "closed_trades_for_pnl_and_rates": True,
             "open_trades_counted_but_excluded_from_pnl_and_rates": True,
-            "account_equity_metrics_included": False,
+            "account_equity_metrics_included": daily_rows is not None,
+            "sampling_frequency": "daily" if daily_rows is not None else "trade_level",
         },
     }
     paths = write_performance_artifacts(
@@ -81,6 +115,7 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
             for record in calculated_records
         ],
         manifest=manifest,
+        daily_equity_rows=daily_rows,
     )
     return PerformanceUpdateResult(
         paths=paths,

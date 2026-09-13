@@ -17,6 +17,7 @@ from quant.performance.dashboard import (  # noqa: E402
     PerformanceRun,
     discover_runs,
     filter_options,
+    read_daily_equity,
     read_summary,
     read_trades,
 )
@@ -130,6 +131,10 @@ except (OSError, ValueError, pl.exceptions.PolarsError) as error:
     st.stop()
 
 _render_run_summary(summary)
+daily_equity = read_daily_equity(run)
+if not daily_equity.is_empty():
+    st.subheader("日度账户权益")
+    st.line_chart(daily_equity.select(["date", "equity"]).to_pandas().set_index("date"))
 st.divider()
 st.subheader("逐笔交易")
 first, second, third = st.columns(3)

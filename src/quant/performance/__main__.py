@@ -5,8 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from quant.performance.config import PerformanceJobConfig
-from quant.performance.updater import update_performance
+from quant.application import PerformanceApplicationService, PerformanceRequest
 
 
 def parse_args() -> argparse.Namespace:
@@ -16,14 +15,12 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    result = update_performance(PerformanceJobConfig.from_json(parse_args().config))
-    for name, path in result.paths.items():
+    result = PerformanceApplicationService().update(PerformanceRequest(parse_args().config))
+    if not result.success:
+        print(f"{result.error_code}: {result.error_message}")
+        return 1
+    for name, path in result.artifacts.items():
         print(f"{name}: {path}")
-    print(
-        "trades: "
-        f"total={result.trade_count}, closed={result.closed_trade_count}, "
-        f"open={result.open_trade_count}"
-    )
     return 0
 
 

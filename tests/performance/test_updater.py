@@ -70,6 +70,12 @@ def test_update_performance_writes_long_short_open_trade_parquet(tmp_path: Path)
     assert manifest["calculation_scope"]["account_equity_metrics_included"] is False
     assert manifest["performance_version"] == "1.0"
     assert "artifact_names" in manifest["source"]
+    assert result.paths["diagnostics"].is_file()
+    assert result.paths["attribution"].is_file()
+    diagnostics = pl.read_parquet(result.paths["diagnostics"])
+    assert diagnostics.row(0, named=True)["trade_count"] == 3
+    attribution = pl.read_parquet(result.paths["attribution"])
+    assert set(attribution.columns) >= {"position_side", "exit_reason", "net_pnl"}
 
 
 def test_versioned_trade_record_uses_explicit_sides_and_identity_chain(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ from quant.performance.calculator import calculate_summary_row, calculate_trade_
 from quant.performance.config import PerformanceJobConfig
 from quant.performance.contracts import METRICS_SPEC_VERSION
 from quant.performance.daily import calculate_daily_equity
+from quant.performance.diagnostics import calculate_diagnostics, read_rows
 from quant.performance.loader import (
     file_sha256,
     load_run_artifact_paths,
@@ -51,6 +52,14 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
             kline_path=artifact_paths["kline"],
             funding_path=artifact_paths.get("fundingrecord"),
         )
+    diagnostics_rows, attribution_rows = calculate_diagnostics(
+        trades=calculated_records,
+        intent_rows=read_rows(artifact_paths.get("intentrecord")),
+        risk_rows=read_rows(artifact_paths.get("riskrecord")),
+        order_rows=read_rows(artifact_paths.get("orderrecord")),
+        fill_rows=read_rows(artifact_paths.get("fillrecord")),
+        funding_rows=read_rows(artifact_paths.get("fundingrecord")),
+    )
     generated_at = datetime.now(UTC)
     trade_hash = file_sha256(config.source.trade_record_path)
     summary_row = calculate_summary_row(
@@ -91,6 +100,8 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
             "daily_equity_path": (
                 str(output_directory / "daily_equity.parquet") if daily_rows is not None else None
             ),
+            "attribution_path": str(output_directory / "attribution.parquet"),
+            "diagnostics_path": str(output_directory / "diagnostics.parquet"),
         },
         "config": dict(config.raw_payload),
         "calculation_scope": {
@@ -116,6 +127,8 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
         ],
         manifest=manifest,
         daily_equity_rows=daily_rows,
+        diagnostics_rows=diagnostics_rows,
+        attribution_rows=attribution_rows,
     )
     return PerformanceUpdateResult(
         paths=paths,

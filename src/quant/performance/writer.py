@@ -37,6 +37,8 @@ def write_performance_artifacts(
     manifest: Mapping[str, Any],
     daily_equity_rows: Sequence[Mapping[str, object]] | None = None,
     daily_equity_filename: str = "daily_equity.parquet",
+    diagnostics_rows: Sequence[Mapping[str, object]] | None = None,
+    attribution_rows: Sequence[Mapping[str, object]] | None = None,
 ) -> dict[str, Path]:
     """先在同目录写临时文件，再逐文件原子替换正式产物。"""
     output_directory.mkdir(parents=True, exist_ok=True)
@@ -44,6 +46,8 @@ def write_performance_artifacts(
     trade_path = output_directory / trade_filename
     manifest_path = output_directory / manifest_filename
     daily_equity_path = output_directory / daily_equity_filename
+    diagnostics_path = output_directory / "diagnostics.parquet"
+    attribution_path = output_directory / "attribution.parquet"
     temporary_paths: list[Path] = []
     try:
         summary_temp = _temporary_path(output_directory, summary_filename)
@@ -72,6 +76,16 @@ def write_performance_artifacts(
             )
             os.replace(daily_temp, daily_equity_path)
             temporary_paths.remove(daily_temp)
+        for rows, path in (
+            (diagnostics_rows, diagnostics_path),
+            (attribution_rows, attribution_path),
+        ):
+            if rows is not None:
+                temp = _temporary_path(output_directory, path.name)
+                temporary_paths.append(temp)
+                pl.DataFrame(rows).write_parquet(temp)
+                os.replace(temp, path)
+                temporary_paths.remove(temp)
     finally:
         for path in temporary_paths:
             if path.exists():
@@ -79,6 +93,10 @@ def write_performance_artifacts(
     result = {"summary": summary_path, "trades": trade_path, "manifest": manifest_path}
     if daily_equity_rows is not None:
         result["daily_equity"] = daily_equity_path
+    if diagnostics_rows is not None:
+        result["diagnostics"] = diagnostics_path
+    if attribution_rows is not None:
+        result["attribution"] = attribution_path
     return result
 
 

@@ -12,6 +12,7 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from quant.application import BacktestApplicationService, BacktestRequest  # noqa: E402
 from quant.backtest import (  # noqa: E402
     BacktestEngine,
     BacktestJobConfig,
@@ -241,8 +242,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    paths = run_backtest(parse_args().config)
-    for name, path in paths.items():
+    result = BacktestApplicationService().run(BacktestRequest(parse_args().config))
+    if not result.success:
+        print(f"{result.error_code}: {result.error_message}", file=sys.stderr)
+        return 1
+    for name, path in result.artifacts.items():
         print(f"{name}: {path}")
     return 0
 

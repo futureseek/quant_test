@@ -250,3 +250,30 @@
 - PERF-002 验收后全量 179 项测试通过，Ruff lint/format 和 strict mypy 均通过。
 
 下一步：执行 `PERF-003`，实现信号漏斗、风控拒绝、延迟成交、手续费/滑点/资金费率拆分和基础归因诊断。
+
+20260914
+
+- 完成 `APP-001`：新增 `quant.application` 应用服务层和强类型 Request/Result DTO，统一回测、绩效更新和数据任务的入口及结构化错误。
+- CLI 的回测和绩效入口改为调用 Application Service；原有手动命令保持兼容，Streamlit 页面暂不增加控制按钮。
+- 服务层统一校验 JSON 配置路径、拒绝任意 shell 操作，并将失败转换为 `INVALID_CONFIG`、`BACKTEST_FAILED`、`PERFORMANCE_FAILED` 等错误码。
+- 新增 Application Service 单元测试；全量 183 项测试通过，Ruff lint 和 strict mypy 通过。
+
+下一步：执行 `APP-002`，建立文件任务模型和 JobService，再接入 Streamlit 的任务状态展示。
+
+20260914
+
+- 完成 `APP-002`：新增文件型 `JobService` 和 `JobRecord`，统一任务状态 `CREATED -> VALIDATING -> RUNNING -> SUCCESS/FAILED`。
+- 任务目录持久化 `status.json`、`request.json`、结果产物引用、错误码和错误信息；状态更新使用临时文件原子替换，终态不会回退。
+- 支持 job_id 重复检测、parent_job_id 关联和同步执行；后台 Worker、取消和心跳留待 APP-009。
+- CLI 与 Application Service 共用同一任务入口，Streamlit 后续只读取任务状态 DTO，不直接操作核心对象。
+- 新增 APP-002 生命周期、成功/失败、异常和重复 ID 测试；全量 187 项测试通过，Ruff 和 strict mypy 通过。
+
+下一步：执行 `APP-003`，统一发现和校验数据集、回测及绩效产物，供 Streamlit 页面选择展示。
+
+20260913
+
+- 完成 `PERF-003`：新增 `diagnostics.parquet`，统计 Intent、风险决策、已成交订单、Fill、真实交易、拒绝信号、延迟订单和资金费率事件漏斗。
+- 新增 `attribution.parquet`，按持仓方向、标的和退出原因分组汇总交易数、已平仓数、净损益和手续费；空分组不生成误导性零行。
+- 绩效更新流程读取 `intentrecord.csv`、`riskrecord.csv`、`orderrecord.csv`、`fillrecord.csv` 和 `fundingrecord.csv`，并将诊断/归因结果写入版本化绩效目录。
+- 当前真实 BTCUSDT 2026-07 运行生成 58 个信号、58 条风险决策、58 个成交订单、58 个 Fill、29 笔交易；归因分为 28 笔平台超时退出和 1 笔止损退出。
+- Streamlit 仍保持只读绩效产物模式；基础诊断产物已可供后续页面展示。全量 179 项测试通过，Ruff 与 strict mypy 通过。

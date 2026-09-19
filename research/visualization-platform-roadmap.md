@@ -44,13 +44,13 @@ Streamlit 只负责页面交互、参数收集、应用编排、任务控制和�
 当前 `app/` 是一个本地 Streamlit 应用：
 
 - 首页展示市场、标的和研究工作流；
-- 市场数据页读取本地现货 K 线 Parquet，展示最新交易日 K 线和基础质量信息；
-- 策略回测页是占位页；
+- 数据中心通过单一串行任务完成 Binance USDⓈ-M 单月下载、标准化、质量检查和 Dataset 发布；
+- 策略回测页支持 verified dataset、受控策略参数、成本、永续风控、执行确认、任务日志和结果产物；
 - 绩效分析页只读本地绩效 Parquet，展示交易级汇总和逐笔交易筛选。
 
 现有页面不会下载数据、运行回测或更新绩效。可执行能力目前分别位于：
 
-- `quant.data.binance.download_month()` / `download_day()`；
+- `quant.application.UsdmDataUpdateService`；
 - `scripts/run_backtest.py` 中的 `run_backtest()`；
 - `quant.performance.update_performance()`。
 
@@ -124,9 +124,7 @@ CREATED
 
 首版类型：
 
-- `data_download`：下载指定现货或后续永续历史分区；
-- `data_quality_check`：对已有数据执行质量检查；
-- `data_update`：后续按数据平台契约完成增量更新和数据集发布；
+- `data_update`：串行完成 USDⓈ-M 下载、标准化、质量检查、数据集发布和独立验证；
 - `backtest`：按不可变配置执行一轮历史回测；
 - `performance_update`：读取指定运行事实并生成绩效产物。
 

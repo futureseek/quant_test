@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,8 +68,11 @@ class PerformanceOutputConfig:
     trade_filename: str
     manifest_filename: str
     performance_version: str = "1.0"
+    versioned_directory: bool = False
 
     def __post_init__(self) -> None:
+        if re.fullmatch(r"[0-9][0-9A-Za-z._-]*", self.performance_version) is None:
+            raise ValueError("performance_version 必须是安全的版本标识符")
         for field_name in ("summary_filename", "trade_filename", "manifest_filename"):
             _require_filename(getattr(self, field_name), field_name)
         for field_name in ("summary_filename", "trade_filename"):
@@ -78,7 +82,12 @@ class PerformanceOutputConfig:
             raise ValueError("manifest_filename 必须使用 .json 后缀")
 
     def run_directory(self, run_id: str) -> Path:
-        return self.root / run_id
+        directory = self.root / run_id
+        return (
+            directory / "versions" / self.performance_version
+            if self.versioned_directory
+            else directory
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +150,7 @@ class PerformanceJobConfig:
                     trade_filename=str(output.get("trade_filename", "trade_performance.parquet")),
                     manifest_filename=str(output.get("manifest_filename", "manifest.json")),
                     performance_version=str(output.get("performance_version", "1.0")),
+                    versioned_directory=output.get("versioned_directory", False) is True,
                 ),
                 raw_payload=payload,
             )

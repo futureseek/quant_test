@@ -41,7 +41,7 @@ def write_performance_artifacts(
     attribution_rows: Sequence[Mapping[str, object]] | None = None,
 ) -> dict[str, Path]:
     """先在同目录写临时文件，再逐文件原子替换正式产物。"""
-    output_directory.mkdir(parents=True, exist_ok=True)
+    output_directory.mkdir(parents=True, exist_ok=False)
     summary_path = output_directory / summary_filename
     trade_path = output_directory / trade_filename
     manifest_path = output_directory / manifest_filename

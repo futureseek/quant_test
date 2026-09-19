@@ -16,8 +16,11 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from quant.performance.dashboard import (  # noqa: E402
     PerformanceRun,
     discover_runs,
+    equity_figure,
     filter_options,
+    read_attribution,
     read_daily_equity,
+    read_diagnostics,
     read_summary,
     read_trades,
 )
@@ -107,8 +110,19 @@ def _render_trade_table(frame: pl.DataFrame) -> None:
 
 
 def _select_run(runs: tuple[PerformanceRun, ...]) -> PerformanceRun:
-    selected_run_id = st.selectbox("选择绩效运行", options=[run.run_id for run in runs])
-    return next(run for run in runs if run.run_id == selected_run_id)
+    target = st.session_state.get("performance_target")
+    target_version = st.session_state.get("performance_target_version")
+    labels = [run.label for run in runs]
+    default = next(
+        (
+            index
+            for index, run in enumerate(runs)
+            if run.run_id == target and run.performance_version == target_version
+        ),
+        0,
+    )
+    label = st.selectbox("选择绩效运行", options=labels, index=default)
+    return next(run for run in runs if run.label == label)
 
 
 st.title("绩效分析")
@@ -134,7 +148,35 @@ _render_run_summary(summary)
 daily_equity = read_daily_equity(run)
 if not daily_equity.is_empty():
     st.subheader("日度账户权益")
-    st.line_chart(daily_equity.select(["date", "equity"]).to_pandas().set_index("date"))
+    st.plotly_chart(
+        equity_figure(daily_equity, quote_currency=str(summary["quote_currency"])),
+        width="stretch",
+    )
+if run.performance_version or (run.summary_path.parent / "diagnostics.parquet").is_file():
+    st.subheader("信号与执行诊断")
+    try:
+        diagnostics = read_diagnostics(run)
+        attribution = read_attribution(run)
+    except (OSError, ValueError, pl.exceptions.PolarsError) as error:
+        st.warning(f"诊断或归因产物不可用：{error}")
+    else:
+        facts = diagnostics.row(0, named=True)
+        funnel = st.columns(4)
+        for column, key, label in zip(
+            funnel,
+            ("signal_count", "rejected_signal_count", "filled_order_count", "delayed_order_count"),
+            ("信号", "风控拒绝", "成交订单", "延迟订单"),
+            strict=True,
+        ):
+            column.metric(label, facts[key])
+        costs = st.columns(2)
+        costs[0].metric("滑点成本", _format_decimal(facts["slippage_cost"]))
+        costs[1].metric("资金费现金流", _format_decimal(facts["funding_cash_flow"]))
+        st.caption("手续费按下方归因表的 fees 列展示；数值直接来自绩效 Parquet。")
+        st.json(facts["rejection_reasons_json"])
+        st.dataframe(diagnostics.to_pandas(), hide_index=True, width="stretch")
+        st.subheader("持仓方向、标的与退出原因归因")
+        st.dataframe(attribution.to_pandas(), hide_index=True, width="stretch")
 st.divider()
 st.subheader("逐笔交易")
 first, second, third = st.columns(3)

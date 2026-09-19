@@ -5,7 +5,8 @@ from quant.application import (
     BacktestApplicationService,
     BacktestRequest,
     DataApplicationService,
-    DataRequest,
+    DataUpdateRequest,
+    DataUpdateResult,
     PerformanceApplicationService,
     PerformanceRequest,
 )
@@ -28,13 +29,28 @@ def test_performance_service_rejects_missing_config() -> None:
     assert result.error_code == "INVALID_CONFIG"
 
 
-def test_data_service_rejects_arbitrary_operation() -> None:
-    result = DataApplicationService().run(DataRequest(operation="shell"))
-    assert result.error_code == "INVALID_OPERATION"
+def test_data_service_rejects_invalid_request_before_execution() -> None:
+    try:
+        DataUpdateRequest("ETHUSDT", "2026-07", "eth-usdm-2026-07")
+    except ValueError as error:
+        assert "BTCUSDT" in str(error)
+    else:
+        raise AssertionError("invalid symbol was accepted")
 
 
 def test_data_service_uses_typed_handler() -> None:
-    service = DataApplicationService(lambda request: {"report": Path("report.json")})
-    result = service.run(DataRequest(operation="validate"))
+    output = DataUpdateResult(
+        dataset_id="sha256:" + "a" * 64,
+        manifest_path=Path("manifest.json"),
+        quality_report_path=Path("quality.json"),
+        alias_path=Path("alias.json"),
+        partition_count=4,
+        row_count=100,
+        warning_count=0,
+        reused=False,
+    )
+    service = DataApplicationService(updater=lambda request: output)
+    result = service.run(DataUpdateRequest("BTCUSDT", "2026-07", "btc-usdm-2026-07"))
     assert result.success
-    assert result.artifacts["report"] == Path("report.json")
+    assert result.run_id == output.dataset_id
+    assert result.artifacts["manifest"] == Path("manifest.json")

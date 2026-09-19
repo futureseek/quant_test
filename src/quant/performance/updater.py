@@ -33,6 +33,9 @@ class PerformanceUpdateResult:
 
 def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
     """更新一轮回测的可展示绩效数据。"""
+    output_directory = config.output.run_directory(config.source.run_id)
+    if output_directory.exists():
+        raise FileExistsError(f"绩效版本已存在，拒绝覆盖：{output_directory}")
     metadata = load_run_metadata(
         config.source.run_manifest_path,
         expected_run_id=config.source.run_id,
@@ -75,7 +78,6 @@ def update_performance(config: PerformanceJobConfig) -> PerformanceUpdateResult:
             Decimal("0"),
         ),
     )
-    output_directory = config.output.run_directory(metadata.run_id)
     manifest = {
         "schema_version": 1,
         "artifact_type": "performance_update",

@@ -6,6 +6,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from quant.application.data_updates import (
+    DataUpdatePreview,
+    DataUpdateRequest,
+    DataUpdateResult,
+    UsdmDataUpdateService,
+)
 from quant.performance import PerformanceJobConfig, update_performance
 
 
@@ -43,12 +49,6 @@ class PerformanceRequest:
     config_path: Path
 
 
-@dataclass(frozen=True, slots=True)
-class DataRequest:
-    operation: str
-    config_path: Path | None = None
-
-
 class BacktestApplicationService:
     """Validate and orchestrate one configured backtest."""
 
@@ -80,30 +80,31 @@ class PerformanceApplicationService:
         except ApplicationError as error:
             return ApplicationResult("FAILED", None, {}, error.code, error.message)
         try:
-            result = update_performance(PerformanceJobConfig.from_json(config_path))
-            return ApplicationResult(
-                "SUCCESS", result.paths.get("manifest", Path()).parent.name, result.paths
-            )
+            config = PerformanceJobConfig.from_json(config_path)
+            result = update_performance(config)
+            return ApplicationResult("SUCCESS", config.source.run_id, result.paths)
         except (OSError, ValueError, RuntimeError) as error:
             return ApplicationResult("FAILED", None, {}, "PERFORMANCE_FAILED", str(error))
 
 
 class DataApplicationService:
-    """Typed boundary for future data jobs; no shell command is accepted."""
+    """Typed boundary for the controlled USD-M monthly update."""
 
-    def __init__(self, handler: Callable[[DataRequest], Mapping[str, Path]] | None = None) -> None:
-        self._handler = handler
+    def __init__(
+        self,
+        data_root: Path = Path("data"),
+        updater: Callable[[DataUpdateRequest], DataUpdateResult] | None = None,
+    ) -> None:
+        self._service = UsdmDataUpdateService(data_root)
+        self._updater = updater
 
-    def run(self, request: DataRequest) -> ApplicationResult:
-        if request.operation not in {"download", "standardize", "validate", "publish"}:
-            return ApplicationResult("FAILED", None, {}, "INVALID_OPERATION", request.operation)
-        if self._handler is None:
-            return ApplicationResult(
-                "FAILED", None, {}, "NOT_IMPLEMENTED", "data service handler is not configured"
-            )
+    def preview(self, request: DataUpdateRequest) -> DataUpdatePreview:
+        return self._service.preview(request)
+
+    def run(self, request: DataUpdateRequest) -> ApplicationResult:
         try:
-            artifacts = dict(self._handler(request))
-            return ApplicationResult("SUCCESS", None, artifacts)
+            result = (self._updater or self._service.update)(request)
+            return ApplicationResult("SUCCESS", result.dataset_id, result.artifacts)
         except (OSError, ValueError, RuntimeError) as error:
             return ApplicationResult("FAILED", None, {}, "DATA_FAILED", str(error))
 
@@ -116,8 +117,8 @@ def _validate_config_path(path: Path, kind: str) -> Path:
 
 
 def _default_backtest_runner(path: Path) -> dict[str, Path]:
-    """Lazy bridge kept for backwards-compatible CLI behavior."""
-    from scripts.run_backtest import run_backtest
+    """Package-level runner shared by CLI and Streamlit."""
+    from quant.backtest.service import run_backtest
 
     return run_backtest(path)
 

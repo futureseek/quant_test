@@ -92,7 +92,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 7. 已完成 `DATA-006`～`DATA-008`：BTCUSDT 2026-07 verified 数据集、确定性多周期聚合、原生 5m 零差异对照，以及按 `dataset_id` 绑定的历史 Feed 和预热；
 8. `TRADE-001`～`TRADE-008` 已完成核心契约、逐仓账本、确定性成交、资金费率、风险与退出闭环，以及 Intent/风险/订单/成交/交易/账户运行产物和可验证 Manifest；
 9. `PERF-001`～`PERF-003` 已完成输入校验、日度账户绩效、信号诊断和成本归因；
-10. `APP-001`～`APP-002` 应用服务与文件任务模型已完成；下一步为 `APP-003` 统一发现数据集、回测和绩效产物。
+10. `APP-001`～`APP-007` 已完成数据、回测、绩效控制及任务中心与首页总览；下一步为 `APP-009` 本地后台 Worker。
 
 每个阶段以验收条件为准，不因代码完成或日期到达自动升级。
 
@@ -137,7 +137,7 @@ tests/                单元测试与集成测试
 .\.venv\Scripts\streamlit.exe run app\Home.py
 ```
 
-完整参数和产物说明见 [当前回测使用指南](research/backtest-user-guide.md) 和 [Streamlit 使用说明](app/README.md)。
+已安装 `uv` 时也可运行 `uv run streamlit run app/Home.py`。完整参数和产物说明见 [当前回测使用指南](research/backtest-user-guide.md) 和 [Streamlit 使用说明](app/README.md)。
 
 ## 工程要求
 

@@ -7,7 +7,6 @@ from quant.data.aggregation import (
     compare_kline_frames,
     publish_aggregated_partition,
 )
-from quant.data.binance import download_day, download_month
 from quant.data.contracts import (
     CONTRACT_VERSIONS,
     METADATA_CONTRACTS,
@@ -79,8 +78,6 @@ __all__ = [
     "UsdmQualityReport",
     "UsdmRawDownloadResult",
     "dataframe_from_rows",
-    "download_day",
-    "download_month",
     "download_usdm_native_5m",
     "download_usdm_raw_month",
     "normalize_funding_rate_history",

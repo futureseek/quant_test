@@ -78,6 +78,22 @@ def test_update_performance_writes_long_short_open_trade_parquet(tmp_path: Path)
     assert set(attribution.columns) >= {"position_side", "exit_reason", "net_pnl"}
 
 
+def test_versioned_update_does_not_overwrite_existing_result(tmp_path: Path) -> None:
+    config_path = _write_fixture_run(tmp_path, [_trade_row("open", "buy", status="open")])
+    payload = json.loads(config_path.read_text(encoding="utf-8"))
+    payload["output"]["versioned_directory"] = True
+    config_path.write_text(json.dumps(payload), encoding="utf-8")
+    config = PerformanceJobConfig.from_json(config_path)
+
+    result = update_performance(config)
+    manifest = result.paths["manifest"]
+    original = manifest.read_bytes()
+    assert manifest.parent == tmp_path / "reports/performance/fixture-run/versions/1.0"
+    with pytest.raises(FileExistsError, match="拒绝覆盖"):
+        update_performance(config)
+    assert manifest.read_bytes() == original
+
+
 def test_versioned_trade_record_uses_explicit_sides_and_identity_chain(tmp_path: Path) -> None:
     row = _trade_row(
         "trade-versioned",

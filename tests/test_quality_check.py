@@ -7,7 +7,15 @@ from scripts import check_quality
 
 def test_quality_commands_cover_the_complete_gate() -> None:
     assert check_quality.quality_commands("python") == (
-        ("python", "-m", "pytest", "-q"),
+        (
+            "python",
+            "-m",
+            "pytest",
+            "-q",
+            "--basetemp=reports/.pytest-tmp",
+            "-o",
+            "cache_dir=reports/.pytest-cache",
+        ),
         ("python", "-m", "ruff", "check", "."),
         ("python", "-m", "ruff", "format", "--check", "."),
         ("python", "-m", "mypy"),

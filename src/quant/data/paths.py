@@ -56,6 +56,14 @@ class UsdmDataPaths:
     def metadata_root(self) -> Path:
         return self.data_root / "metadata"
 
+    @property
+    def raw_universe_observations_root(self) -> Path:
+        return self.raw_root / "universe_observations"
+
+    @property
+    def processed_universe_observations_root(self) -> Path:
+        return self.processed_root / "universe_observations"
+
     def raw_directory(self, data_type: StandardDataType) -> Path:
         return self.raw_root / _RAW_SUBDIRECTORIES[data_type]
 
@@ -74,6 +82,10 @@ class UsdmDataPaths:
         ) + tuple(self.processed_root / name for name in _ALL_PROCESSED_SUBDIRECTORIES)
         directories += tuple(
             self.metadata_directory(category) for category in ("datasets", "quality", "universes")
+        )
+        directories += (
+            self.raw_universe_observations_root,
+            self.processed_universe_observations_root,
         )
         for directory in directories:
             directory.mkdir(parents=True, exist_ok=True)

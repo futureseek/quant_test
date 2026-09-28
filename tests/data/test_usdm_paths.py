@@ -11,7 +11,7 @@ def test_usdm_layout_creates_three_isolated_layers(tmp_path: Path) -> None:
 
     created = paths.initialize()
 
-    assert len(created) == 19
+    assert len(created) == 21
     assert all(path.is_dir() for path in created)
     assert paths.raw_root == tmp_path / "data" / "raw" / "binance" / "usdm"
     assert paths.processed_root == tmp_path / "data" / "processed" / "binance" / "usdm"
@@ -22,6 +22,8 @@ def test_usdm_layout_creates_three_isolated_layers(tmp_path: Path) -> None:
     assert (paths.processed_root / "mark_price_klines_5m") in created
     assert (paths.processed_root / "mark_price_klines_15m") in created
     assert (paths.processed_root / "mark_price_klines_1h") in created
+    assert paths.raw_universe_observations_root in created
+    assert paths.processed_universe_observations_root in created
 
 
 def test_usdm_discovery_never_scans_legacy_spot_directory(tmp_path: Path) -> None:

@@ -1,8 +1,16 @@
 from pathlib import Path
 
+import polars as pl
 from streamlit.testing.v1 import AppTest
 
-from quant.application import DataApplicationService, DataUpdateResult, JobService
+from quant.application import (
+    DataApplicationService,
+    DataUpdateResult,
+    JobService,
+    PilotSummary,
+    UniverseCatalog,
+    UniverseSummary,
+)
 
 
 def test_data_center_renders_controlled_usdm_form() -> None:
@@ -71,3 +79,48 @@ def test_data_center_displays_structured_job_failure(tmp_path: Path) -> None:
     assert app.error
     assert "DATA_FAILED" in app.error[0].value
     assert "controlled failure" in app.error[0].value
+
+
+def test_data_center_displays_universe_and_pilot_feedback(tmp_path: Path) -> None:
+    candidate_path = tmp_path / "candidate_summary.parquet"
+    pl.DataFrame(
+        {
+            "symbol": ["BTCUSDT", "SOLUSDT"],
+            "classification": ["BENCHMARK", "ELIGIBLE"],
+            "quote_volume_24h": ["100", "80"],
+        }
+    ).write_parquet(candidate_path)
+    universe = UniverseSummary(
+        universe_id="sha256:" + "a" * 64,
+        status="PROPOSED",
+        role="exploration",
+        observed_at="2026-09-28T00:00:00Z",
+        policy_id="exploration_v2",
+        member_count=1,
+        benchmark_count=1,
+        eligible_count=8,
+        watch_count=2,
+        excluded_count=10,
+        insufficient_history_count=3,
+        manifest_path=tmp_path / "manifest.json",
+        candidates_path=candidate_path,
+    )
+    pilot = PilotSummary(
+        universe_id=universe.universe_id,
+        status="PARTIAL",
+        success_count=3,
+        failure_count=1,
+        total_standard_rows=100,
+        total_aggregate_rows=20,
+        results=({"symbol": "SOLUSDT", "month": "2026-08", "status": "SUCCESS"},),
+        path=tmp_path / "pilot_summary.json",
+    )
+    app = AppTest.from_file(str(Path("app/pages/1_数据中心.py")))
+    app.session_state["_universe_catalog"] = UniverseCatalog((universe,), (pilot,), ())
+    app = app.run(timeout=10)
+
+    assert not app.exception
+    metric_values = {metric.label: metric.value for metric in app.metric}
+    assert metric_values["Universe 状态"] == "PROPOSED"
+    assert metric_values["试采集成功"] == "3"
+    assert metric_values["试采集失败"] == "1"

@@ -12,8 +12,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol, cast
-from urllib.request import Request, urlopen
+from typing import Any, Protocol
+
+import requests
 
 from quant.data.binance import expected_sha256, verify_sha256
 
@@ -54,22 +55,29 @@ def fetch_http_artifact(
     """Fetch public bytes with bounded retries and transport metadata."""
     if max_attempts < 1:
         raise ValueError("max_attempts 必须大于等于 1")
-    last_error: OSError | None = None
+    last_error: requests.RequestException | None = None
     for attempt in range(1, max_attempts + 1):
         try:
-            request = Request(url, headers={"User-Agent": "quant-research/0.1"})
-            with urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310
-                return HttpArtifactResponse(
-                    url=url,
-                    content=cast(bytes, response.read()),
-                    status_code=int(response.status),
-                    headers={key.lower(): value for key, value in response.headers.items()},
-                    attempt_count=attempt,
-                )
-        except OSError as error:
+            response = requests.get(
+                url,
+                headers={
+                    "User-Agent": "quant-research/0.1",
+                    "Accept-Encoding": "identity",
+                },
+                timeout=(min(timeout_seconds, 15.0), timeout_seconds),
+            )
+            response.raise_for_status()
+            return HttpArtifactResponse(
+                url=url,
+                content=response.content,
+                status_code=response.status_code,
+                headers={key.lower(): value for key, value in response.headers.items()},
+                attempt_count=attempt,
+            )
+        except requests.RequestException as error:
             last_error = error
             if attempt < max_attempts:
-                time.sleep(min(2 ** (attempt - 1), 4))
+                time.sleep(min(2 ** (attempt - 1), 8))
     assert last_error is not None
     raise last_error
 

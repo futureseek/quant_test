@@ -44,32 +44,29 @@ class FakeFetcher:
         )
 
 
-class FakeUrlResponse:
-    status = 200
+class FakeRequestsResponse:
+    status_code = 200
     headers = {"ETag": "fixture"}
+    content = b"downloaded"
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_args):
+    def raise_for_status(self) -> None:
         return None
-
-    def read(self) -> bytes:
-        return b"downloaded"
 
 
 def test_http_fetch_retries_and_records_actual_attempt(monkeypatch) -> None:
     attempts = 0
 
-    def fake_urlopen(_request, *, timeout):
+    def fake_get(url, *, headers, timeout):
         nonlocal attempts
-        assert timeout == 5
+        assert url == "https://example.test"
+        assert headers["Accept-Encoding"] == "identity"
+        assert timeout == (5, 5)
         attempts += 1
         if attempts == 1:
-            raise OSError("temporary")
-        return FakeUrlResponse()
+            raise raw_artifacts.requests.ConnectionError("temporary")
+        return FakeRequestsResponse()
 
-    monkeypatch.setattr(raw_artifacts, "urlopen", fake_urlopen)
+    monkeypatch.setattr(raw_artifacts.requests, "get", fake_get)
     monkeypatch.setattr(raw_artifacts.time, "sleep", lambda _seconds: None)
 
     response = fetch_http_artifact("https://example.test", timeout_seconds=5, max_attempts=3)

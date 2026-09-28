@@ -349,3 +349,14 @@
 - 绩效更新流程读取 `intentrecord.csv`、`riskrecord.csv`、`orderrecord.csv`、`fillrecord.csv` 和 `fundingrecord.csv`，并将诊断/归因结果写入版本化绩效目录。
 - 当前真实 BTCUSDT 2026-07 运行生成 58 个信号、58 条风险决策、58 个成交订单、58 个 Fill、29 笔交易；归因分为 28 笔平台超时退出和 1 笔止损退出。
 - Streamlit 仍保持只读绩效产物模式；基础诊断产物已可供后续页面展示。全量 179 项测试通过，Ruff 与 strict mypy 通过。
+
+20260928
+
+- 完成 `DATA-009` 山寨币观察池和版本化研究白名单：新增 Binance USDⓈ-M 全市场 exchangeInfo、24 小时行情、BookTicker、标记价格/资金费率和逐标的 Open Interest 不可变快照，标准化 658 个合约观察记录并按流动性、价差、波动、小资金可执行性、上市时间和数据质量生成透明候选分类。
+- 新增内容寻址的 `PROPOSED` Universe Manifest、显式筛选策略配置和试采集计划；非 ASCII 标的、非交易状态、低流动性、宽价差、低 OI、下单门槛过高及历史不足均保留可复算原因，不使用未来收益或回测表现选币。
+- 新增可恢复的历史试采集流程，按标的和月份独立执行下载、Decimal 标准化、阻断式质量校验和 1m 到 5m/15m/1h 聚合；试采集数据按 universe_id 隔离，成功项重跑跳过，失败项保留质量报告和结构化原因。
+- 真实试采集覆盖 BTC 基准与 ETH、HYPE、NEAR、QNT、SOL、SUI、XRP、ZEC 共 9 个标的及 2026-05 至 2026-08 四个月：27 个标的月份通过，3,178,925 行标准事实和 682,992 根派生 Bar；2026-06 的 9 个标的均因 Binance 标记价格归档统一缺失一天被质量门禁拒绝，没有补造或绕过。
+- 人工评审后发布第一版正式研究 Universe `sha256:99385761c598accedba16a9979d06843edc29f6b11665dbd679dc7dce65b8ecd`，成员为 ETHUSDT、HYPEUSDT、NEARUSDT、QNTUSDT、SOLUSDT、SUIUSDT、XRPUSDT、ZECUSDT，BTCUSDT 作为独立 benchmark；alias 为 `alt-usdm-research-v1`。
+- 数据中心新增 Universe 状态、候选分类、正式成员和试采集反馈；下载层改用显式依赖的 Requests 并增加重试能力，质量门禁临时目录迁移到 Git 忽略的 reports 路径。完整质量门禁通过：243 项测试、Ruff lint/format、strict mypy 和 Git 差异检查均通过。
+
+下一步：执行 `PERF-004`，建立可选 `experiment_id`、研究问题、固定项/变化项、样本角色和实验 Manifest；在正式启动 `DATA-010` 两年多标的数据任务前完成 `APP-009` 本地单 Worker 后台队列。

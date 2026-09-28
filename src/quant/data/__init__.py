@@ -39,6 +39,24 @@ from quant.data.standardization import (
     normalize_open_interest_history,
     standardize_usdm_month,
 )
+from quant.data.universe import (
+    CandidateClassification,
+    ResearchUniversePublicationResult,
+    UniverseObservationResult,
+    UniversePolicy,
+    UniverseVerificationResult,
+    build_pilot_plan,
+    build_usdm_universe_observation,
+    classify_universe_candidates,
+    normalize_universe_observation,
+    publish_research_universe,
+    verify_universe_manifest,
+)
+from quant.data.universe_pilot import (
+    PilotMonthResult,
+    UniversePilotResult,
+    run_universe_pilot,
+)
 from quant.data.usdm_quality import (
     QualityIssue,
     QualityReportResult,
@@ -77,6 +95,13 @@ __all__ = [
     "UsdmDataPaths",
     "UsdmQualityReport",
     "UsdmRawDownloadResult",
+    "CandidateClassification",
+    "ResearchUniversePublicationResult",
+    "UniverseObservationResult",
+    "UniversePolicy",
+    "UniverseVerificationResult",
+    "PilotMonthResult",
+    "UniversePilotResult",
     "dataframe_from_rows",
     "download_usdm_native_5m",
     "download_usdm_raw_month",
@@ -93,4 +118,11 @@ __all__ = [
     "validate_standard_frame",
     "validate_usdm_month",
     "verify_dataset",
+    "build_pilot_plan",
+    "build_usdm_universe_observation",
+    "classify_universe_candidates",
+    "normalize_universe_observation",
+    "publish_research_universe",
+    "verify_universe_manifest",
+    "run_universe_pilot",
 ]

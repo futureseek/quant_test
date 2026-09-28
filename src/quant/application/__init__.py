@@ -42,6 +42,12 @@ from quant.application.services import (
     PerformanceApplicationService,
     PerformanceRequest,
 )
+from quant.application.universes import (
+    PilotSummary,
+    UniverseCatalog,
+    UniverseCatalogService,
+    UniverseSummary,
+)
 
 __all__ = [
     "ArtifactCatalog",
@@ -67,6 +73,10 @@ __all__ = [
     "PerformanceUpdateRequest",
     "PerformanceRequest",
     "PerformanceRunSummary",
+    "PilotSummary",
+    "UniverseCatalog",
+    "UniverseCatalogService",
+    "UniverseSummary",
     "UsdmDataUpdateService",
     "JobRecord",
     "JobService",

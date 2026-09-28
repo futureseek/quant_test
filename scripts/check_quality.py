@@ -12,7 +12,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 def quality_commands(python_executable: str) -> tuple[tuple[str, ...], ...]:
     """Return quality commands in their fail-fast execution order."""
     return (
-        (python_executable, "-m", "pytest", "-q"),
+        (
+            python_executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--basetemp=reports/.pytest-tmp",
+            "-o",
+            "cache_dir=reports/.pytest-cache",
+        ),
         (python_executable, "-m", "ruff", "check", "."),
         (python_executable, "-m", "ruff", "format", "--check", "."),
         (python_executable, "-m", "mypy"),

@@ -2,7 +2,7 @@
 
 `app/` 是当前本地 Streamlit 看板，也是未来投研控制台的页面入口。
 
-当前版本提供受控的 Binance USDⓈ-M 单月数据更新、verified dataset 单轮回测，以及用户手动发起的绩效更新。后续页面建设方案见 [Streamlit 投研控制台规划](../research/visualization-platform-roadmap.md)。
+当前版本提供受控的 Binance USDⓈ-M 单月数据更新、verified dataset 单轮回测、用户手动发起的绩效更新以及任务中心。完整操作说明见 [本地运行与操作指南](../research/operations-guide.md)，页面边界和长期设计见 [项目蓝图](../research/project-blueprint.md)。
 
 ## 启动
 
@@ -20,6 +20,7 @@
 
 - **首页**：展示最近数据集、回测、绩效、失败任务与任务摘要；
 - **数据中心**：预览并确认 BTCUSDT 1m 单月串行更新，展示任务状态、日志和 verified dataset；
+- **山寨币观察与白名单**：展示 Universe 状态、候选分类、正式成员和逐标的月份试采集结果；
 - **策略回测**：选择 verified dataset，预览策略、成本、永续风控和输出配置，确认后创建可恢复的回测任务；
 - **绩效更新**：选择成功回测，确认输入哈希后手动生成 `reports/performance/{run_id}/versions/1.0/`，重复版本不覆盖；
 - **绩效分析**：只读已有绩效 Parquet，展示交易、日度权益、信号诊断和退出归因。

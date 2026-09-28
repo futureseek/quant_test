@@ -16,6 +16,8 @@ from quant.application import (
     JobService,
     JobStatus,
     JobType,
+    UniverseCatalog,
+    UniverseCatalogService,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +25,7 @@ DATA_ROOT = PROJECT_ROOT / "data"
 BACKTEST_ROOT = PROJECT_ROOT / "reports" / "backtests"
 PERFORMANCE_ROOT = PROJECT_ROOT / "reports" / "performance"
 JOB_ROOT = PROJECT_ROOT / "reports" / "jobs"
+UNIVERSE_PILOT_ROOT = PROJECT_ROOT / "reports" / "universe"
 
 
 def _data_service() -> DataApplicationService:
@@ -37,6 +40,12 @@ def _job_service() -> JobService:
     if isinstance(injected, JobService):
         return injected
     return JobService(JOB_ROOT)
+
+
+def _universe_catalog() -> tuple[UniverseCatalog, UniverseCatalogService]:
+    service = UniverseCatalogService(data_root=DATA_ROOT, pilot_root=UNIVERSE_PILOT_ROOT)
+    injected = st.session_state.get("_universe_catalog")
+    return (injected if isinstance(injected, UniverseCatalog) else service.discover(), service)
 
 
 def _request(month: str) -> DataUpdateRequest:
@@ -89,6 +98,40 @@ if catalog.datasets:
     )
 else:
     st.info("当前没有可独立验证的 USDⓈ-M 数据集。")
+
+st.subheader("山寨币观察与研究白名单")
+universe_catalog, universe_service = _universe_catalog()
+proposal = universe_catalog.latest_proposal
+formal = universe_catalog.latest_formal
+if proposal is None and formal is None:
+    st.info("当前还没有 Universe 观察结果。")
+else:
+    selected = formal or proposal
+    assert selected is not None
+    universe_columns = st.columns(4)
+    universe_columns[0].metric("Universe 状态", selected.status)
+    universe_columns[1].metric("候选成员", selected.eligible_count)
+    universe_columns[2].metric("继续观察", selected.watch_count)
+    universe_columns[3].metric("正式成员", selected.member_count if formal else 0)
+    st.caption(
+        f"观察时间 UTC：{selected.observed_at} · 策略：{selected.policy_id} · "
+        f"universe_id：{selected.universe_id}"
+    )
+    st.dataframe(
+        universe_service.candidate_rows(selected, limit=100),
+        width="stretch",
+        hide_index=True,
+    )
+    pilot = universe_catalog.pilot_for(proposal.universe_id) if proposal else None
+    if pilot is not None:
+        pilot_columns = st.columns(3)
+        pilot_columns[0].metric("试采集成功", pilot.success_count)
+        pilot_columns[1].metric("试采集失败", pilot.failure_count)
+        pilot_columns[2].metric("试采集状态", pilot.status)
+        if pilot.results:
+            st.dataframe(pilot.results, width="stretch", hide_index=True)
+if universe_catalog.invalid:
+    st.warning(f"有 {len(universe_catalog.invalid)} 个 Universe 或试采集产物无法验证。")
 
 with st.form("data-update-preview"):
     st.subheader("更新配置")

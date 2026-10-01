@@ -62,7 +62,7 @@ class JobRetryService:
                 request_key=f"data_update:{data_request.symbol}:{data_request.month}:{data_request.alias}:{data_request.universe_id}",
             )
         if parent.job_type is JobType.BACKTEST:
-            backtest_request = BacktestRunRequest(**parent.request)
+            backtest_request = BacktestRunRequest.from_payload(parent.request)
             backtest_preview = self._backtest_control.preview(backtest_request)
             config = self._jobs.directory(new_job_id) / "resolved_config.json"
             return self._jobs.create(

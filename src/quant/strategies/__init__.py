@@ -1,5 +1,21 @@
-"""策略定义与注册模块。"""
+"""策略定义与受控注册模块。"""
 
-from quant.strategies.registry import create_strategy
+from quant.strategies.registry import (
+    StrategyDefinition,
+    StrategyParameterDefinition,
+    create_strategy,
+    required_history_bars,
+    resolve_strategy_parameters,
+    strategy_definition,
+    strategy_definitions,
+)
 
-__all__ = ["create_strategy"]
+__all__ = [
+    "StrategyDefinition",
+    "StrategyParameterDefinition",
+    "create_strategy",
+    "required_history_bars",
+    "resolve_strategy_parameters",
+    "strategy_definition",
+    "strategy_definitions",
+]

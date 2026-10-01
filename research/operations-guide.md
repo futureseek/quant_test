@@ -109,6 +109,8 @@ uv run streamlit run app/Home.py
 
 回测页面只接受通过发现服务验证的 dataset_id，不接受任意数据路径或 legacy source。
 
+CLI 回测通过配置文件的 `strategy.name` 选择受控策略，通过 `strategy.parameters` 传入策略参数。策略名称必须存在于项目策略注册表，未知名称会明确失败。Streamlit 页面使用同一受控注册表提供策略下拉框，并根据所选策略显示对应参数和允许周期。
+
 操作流程：
 
 1. 选择 verified Dataset；

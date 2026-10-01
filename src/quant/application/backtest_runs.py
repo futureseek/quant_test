@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -14,7 +14,12 @@ import polars as pl
 from quant.backtest.risk import RiskConfig
 from quant.data.contracts import StandardDataType
 from quant.data.dataset_manifest import DatasetManifest, load_verified_dataset
-from quant.strategies import create_strategy
+from quant.strategies import (
+    create_strategy,
+    required_history_bars,
+    resolve_strategy_parameters,
+    strategy_definition,
+)
 
 _RUN_ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{0,99}")
 
@@ -25,16 +30,30 @@ class BacktestRunRequest:
     start: str
     end: str
     run_id: str
-    fast_window: int = 20
-    slow_window: int = 60
-    order_quantity: str = "0.001"
-    stop_loss_pct: str = "0.02"
-    take_profit_pct: str = "0.02"
+    strategy_name: str = "moving_average"
+    strategy_parameters: dict[str, object] = field(default_factory=dict)
+    interval: str = "1m"
     initial_cash: str = "10000"
     taker_fee_rate: str = "0.0005"
     slippage_bps: str = "5"
     max_holding_hours: str = "5"
     warmup_bars: int = 60
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> BacktestRunRequest:
+        """Load current requests and migrate persisted APP-005 moving-average jobs."""
+        values = dict(payload)
+        if "strategy_parameters" not in values and "fast_window" in values:
+            values["strategy_name"] = "moving_average"
+            values["strategy_parameters"] = {
+                "fast_window": values.pop("fast_window"),
+                "slow_window": values.pop("slow_window"),
+                "order_quantity": values.pop("order_quantity"),
+                "stop_loss_pct": values.pop("stop_loss_pct"),
+                "take_profit_pct": values.pop("take_profit_pct"),
+            }
+            values.setdefault("interval", "1m")
+        return cls(**values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +98,8 @@ class BacktestControlService:
         coverage_end = datetime.fromisoformat(manifest.coverage["end"]).astimezone(UTC)
         if start < coverage_start or end > coverage_end or end < start:
             raise ValueError("回测时间必须位于 Dataset 覆盖范围内")
-        warmup_start = start - timedelta(minutes=request.warmup_bars)
+        interval_minutes = _interval_minutes(request.interval)
+        warmup_start = start - timedelta(minutes=request.warmup_bars * interval_minutes)
         if warmup_start < coverage_start:
             raise ValueError("Dataset 覆盖不足以满足 warmup_bars")
         output_directory = self._backtest_root / request.run_id
@@ -88,14 +108,10 @@ class BacktestControlService:
         risk = RiskConfig.from_json(self._risk_config_path)
         if risk.market.market_type.value != "perpetual" or risk.market.cash_only:
             raise ValueError("APP-005 必须使用 USD-M 永续风险配置")
-        strategy_parameters: dict[str, object] = {
-            "fast_window": request.fast_window,
-            "slow_window": request.slow_window,
-            "order_quantity": request.order_quantity,
-            "stop_loss_pct": request.stop_loss_pct,
-            "take_profit_pct": request.take_profit_pct,
-        }
-        create_strategy("moving_average", strategy_parameters)
+        strategy_parameters = resolve_strategy_parameters(
+            request.strategy_name, request.strategy_parameters
+        )
+        create_strategy(request.strategy_name, strategy_parameters)
         instrument = _instrument_payload(self._data_root, manifest)
         config: dict[str, Any] = {
             "schema_version": 1,
@@ -104,13 +120,13 @@ class BacktestControlService:
                 "data_root": str(self._data_root),
                 "dataset_id": request.dataset_id,
                 "symbol": manifest.symbol,
-                "interval": "1m",
+                "interval": request.interval,
                 "start": request.start,
                 "end": request.end,
                 "warmup_bars": request.warmup_bars,
             },
             "instrument": instrument,
-            "strategy": {"name": "moving_average", "parameters": strategy_parameters},
+            "strategy": {"name": request.strategy_name, "parameters": strategy_parameters},
             "execution": {
                 "initial_cash": request.initial_cash,
                 "taker_fee_rate": request.taker_fee_rate,
@@ -136,12 +152,12 @@ class BacktestControlService:
             run_id=request.run_id,
             dataset_id=request.dataset_id,
             symbol=manifest.symbol,
-            interval="1m",
+            interval=request.interval,
             coverage_start=manifest.coverage["start"],
             coverage_end=manifest.coverage["end"],
             requested_start=start.isoformat(),
             requested_end=end.isoformat(),
-            strategy_name="moving_average",
+            strategy_name=request.strategy_name,
             output_directory=output_directory,
             resolved_config=config,
         )
@@ -149,18 +165,17 @@ class BacktestControlService:
     def _validate_request(self, request: BacktestRunRequest) -> None:
         if _RUN_ID_PATTERN.fullmatch(request.run_id) is None:
             raise ValueError("run_id 必须是安全的本地标识符")
-        if isinstance(request.fast_window, bool) or request.fast_window <= 0:
-            raise ValueError("fast_window 必须为正整数")
-        if isinstance(request.slow_window, bool) or request.slow_window <= 0:
-            raise ValueError("slow_window 必须为正整数")
-        if request.fast_window >= request.slow_window:
-            raise ValueError("fast_window 必须小于 slow_window")
-        if isinstance(request.warmup_bars, bool) or request.warmup_bars < request.slow_window:
-            raise ValueError("warmup_bars 不得小于 slow_window")
+        definition = strategy_definition(request.strategy_name)
+        if request.interval not in definition.supported_intervals:
+            raise ValueError(
+                f"策略 {request.strategy_name} 不支持周期 {request.interval}；"
+                f"允许：{definition.supported_intervals}"
+            )
+        parameters = resolve_strategy_parameters(request.strategy_name, request.strategy_parameters)
+        minimum_history = required_history_bars(request.strategy_name, parameters)
+        if isinstance(request.warmup_bars, bool) or request.warmup_bars < minimum_history - 1:
+            raise ValueError(f"warmup_bars 不得小于策略最低要求 {minimum_history - 1}")
         for name, value, allow_zero in (
-            ("order_quantity", request.order_quantity, False),
-            ("stop_loss_pct", request.stop_loss_pct, False),
-            ("take_profit_pct", request.take_profit_pct, False),
             ("initial_cash", request.initial_cash, False),
             ("taker_fee_rate", request.taker_fee_rate, True),
             ("slippage_bps", request.slippage_bps, True),
@@ -169,8 +184,6 @@ class BacktestControlService:
             number = _decimal(value, name)
             if number < 0 or (number == 0 and not allow_zero):
                 raise ValueError(f"{name} 必须为{'非负' if allow_zero else '正'}数")
-        if _decimal(request.stop_loss_pct, "stop_loss_pct") >= 1:
-            raise ValueError("stop_loss_pct 必须小于 1")
 
 
 def _instrument_payload(data_root: Path, manifest: DatasetManifest) -> dict[str, object]:
@@ -225,3 +238,11 @@ def _decimal(value: str, name: str) -> Decimal:
     if not number.is_finite():
         raise ValueError(f"{name} 必须是有限十进制数")
     return number
+
+
+def _interval_minutes(interval: str) -> int:
+    mapping = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
+    try:
+        return mapping[interval]
+    except KeyError as error:
+        raise ValueError(f"不支持的回测周期：{interval}") from error

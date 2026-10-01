@@ -37,6 +37,10 @@ class MovingAverageCrossStrategy(CtaStrategy):
         if self._stop_loss_pct >= Decimal("1"):
             raise ValueError("stop_loss_pct 必须小于 1")
 
+    @property
+    def required_history_bars(self) -> int:
+        return self._slow_window + 1
+
     def calculate_features(self, ctx: StrategyContext, bar: Bar) -> Mapping[str, Decimal | None]:
         history = ctx.history(bar.symbol, bar.interval, self._slow_window + 1)
         fast = _sma(history, self._fast_window)

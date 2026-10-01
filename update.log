@@ -360,3 +360,14 @@
 - 数据中心新增 Universe 状态、候选分类、正式成员和试采集反馈；下载层改用显式依赖的 Requests 并增加重试能力，质量门禁临时目录迁移到 Git 忽略的 reports 路径。完整质量门禁通过：243 项测试、Ruff lint/format、strict mypy 和 Git 差异检查均通过。
 
 下一步：执行 `PERF-004`，建立可选 `experiment_id`、研究问题、固定项/变化项、样本角色和实验 Manifest；在正式启动 `DATA-010` 两年多标的数据任务前完成 `APP-009` 本地单 Worker 后台队列。
+
+20261002
+
+- 完成 `STRAT-001` 第一套正式单标的短周期趋势通道突破策略：新增继承 `CtaStrategy` 的 `trend_breakout`，在 5m 已闭合 K 线上计算前期价格通道、快慢 EMA 与慢线斜率、Wilder ATR、ATR 百分比、ATR 标准化突破距离、收盘位置、实体强度和相对成交量，并以完全对称规则产生 long/short 入场 Intent。
+- 入场特征只使用当前及过去闭合数据；通道和成交量基准明确排除当前 Bar。第一版 `check_exit()` 保持为空，开仓 Intent 声明固定比例止损止盈，平台继续负责风险预算数量、下一可靠开盘成交、滑点、手续费、止损优先、跳空处理和最大 5 小时持仓保护。
+- 策略注册表升级为受控定义，统一提供策略名称、说明、允许周期、默认预热和参数元数据；CLI 继续通过 `strategy.name`/`strategy.parameters` 选择策略，未知策略或未知参数明确失败。BacktestControlService 改为通用策略名称、参数字典和决策周期，并兼容已有均线任务请求重试。
+- Streamlit 回测页新增受控策略下拉框和动态参数表单，可选择工程验收 `moving_average` 或正式 `trend_breakout`；页面和 CLI 复用同一注册表，不接受任意模块或类名。
+- 使用 verified BTCUSDT 2026-07 Dataset 完成 `trend_breakout_smoke_20261002` 真实 5m smoke 回测：8,928 根 K 线、124 个 Intent、124 个 Fill、62 笔闭合交易，其中 long 30 笔、short 32 笔；保护止盈、止损和最大持仓退出均进入统一事实链，20 个策略特征全部写入 K 线审计记录。本次仅验证策略与平台闭环，不作为策略盈利结论。
+- 完整质量门禁通过：252 项测试、Ruff lint/format、strict mypy 和 Git 差异检查全部通过。
+
+下一步：执行 `APP-009` 本地单 Worker 后台任务队列，再执行 `DATA-010`，为正式白名单币种分别建立两年历史数据并逐币运行 `trend_breakout` 正式研究；`PERF-004` 暂缓到需要批量参数和样本组织时再以轻量方式引入。

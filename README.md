@@ -55,6 +55,7 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 | [开发任务表](research/development-tasks.md) | 任务顺序、依赖、功能内容、验收和状态 |
 | [数据平台规范](research/data-platform-spec.md) | 数据来源、标准化、质量、Dataset、聚合和白名单 |
 | [交易运行规范](research/trading-runtime-spec.md) | 策略、Intent、执行、订单、账本、风控和运行产物 |
+| [短周期趋势突破策略](research/strategies/short-term-trend-breakout.md) | 第一套正式策略的思想、特征、入场、退出和回测选择方式 |
 | [绩效研究规范](research/performance-research-spec.md) | 指标、诊断、实验、比较和研究报告 |
 | [本地操作指南](research/operations-guide.md) | 环境、质量门禁、数据、回测、绩效和任务操作 |
 
@@ -87,7 +88,8 @@ Streamlit 是三个模块共同的本地展示与控制入口，负责参数表�
 9. `PERF-001`～`PERF-003` 已完成输入校验、日度账户绩效、信号诊断和成本归因；
 10. `APP-001`～`APP-007` 已完成数据、回测、绩效控制及任务中心与首页总览；
 11. `DATA-009` 已完成：正式研究白名单包含 ETH、HYPE、NEAR、QNT、SOL、SUI、XRP 和 ZEC，BTC 作为系统基准；
-12. 下一步执行 `PERF-004` 实验登记；正式两年多标的数据任务前完成 `APP-009` 本地单 Worker 后台队列。
+12. `STRAT-001` 已完成第一套正式单标的 long/short 趋势通道突破策略及配置化策略选择；
+13. 下一步执行 `APP-009` 本地单 Worker 后台队列，再建设正式白名单币种的两年历史数据。
 
 每个阶段以验收条件为准，不因代码完成或日期到达自动升级。
 

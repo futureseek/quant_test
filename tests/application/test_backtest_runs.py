@@ -63,6 +63,15 @@ def _request(**changes) -> BacktestRunRequest:
         "start": "202608010100",
         "end": "202608312359",
         "run_id": "btc_usdm_202608_ma_v1",
+        "strategy_name": "moving_average",
+        "strategy_parameters": {
+            "fast_window": 20,
+            "slow_window": 60,
+            "order_quantity": "0.001",
+            "stop_loss_pct": "0.02",
+            "take_profit_pct": "0.02",
+        },
+        "interval": "1m",
     }
     values.update(changes)
     return BacktestRunRequest(**values)
@@ -88,7 +97,18 @@ def test_preview_generates_cli_compatible_dataset_config(tmp_path: Path, monkeyp
     ("changes", "message"),
     [
         ({"run_id": "../bad"}, "run_id"),
-        ({"fast_window": 60, "slow_window": 20}, "fast_window"),
+        (
+            {
+                "strategy_parameters": {
+                    "fast_window": 60,
+                    "slow_window": 20,
+                    "order_quantity": "0.001",
+                    "stop_loss_pct": "0.02",
+                    "take_profit_pct": "0.02",
+                }
+            },
+            "fast_window",
+        ),
         ({"warmup_bars": 10}, "warmup_bars"),
         ({"start": "202608010000"}, "warmup_bars"),
         ({"end": "202609010000"}, "覆盖范围"),
@@ -107,3 +127,62 @@ def test_preview_rejects_existing_run_id(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "backtests/btc_usdm_202608_ma_v1").mkdir(parents=True)
     with pytest.raises(ValueError, match="run_id 已存在"):
         service.preview(_request())
+
+
+def test_preview_supports_registered_trend_breakout_on_5m(tmp_path: Path, monkeypatch) -> None:
+    parameters = {
+        "channel_window": 24,
+        "ema_fast_window": 20,
+        "ema_slow_window": 60,
+        "atr_window": 14,
+        "volume_window": 20,
+        "order_quantity": "0.001",
+        "min_volume_ratio": "1.2",
+        "min_body_ratio": "0.5",
+        "long_close_location": "0.7",
+        "short_close_location": "0.3",
+        "min_breakout_atr": "0.05",
+        "max_breakout_atr": "1.0",
+        "min_atr_pct": "0.001",
+        "max_atr_pct": "0.05",
+        "stop_loss_pct": "0.015",
+        "take_profit_pct": "0.03",
+    }
+    preview = _service(tmp_path, monkeypatch).preview(
+        _request(
+            strategy_name="trend_breakout",
+            strategy_parameters=parameters,
+            interval="5m",
+            warmup_bars=300,
+            start="202608020200",
+            run_id="btc_usdm_202608_breakout_v1",
+        )
+    )
+
+    assert preview.strategy_name == "trend_breakout"
+    assert preview.interval == "5m"
+    assert preview.resolved_config["strategy"] == {
+        "name": "trend_breakout",
+        "parameters": parameters,
+    }
+
+
+def test_backtest_request_migrates_legacy_moving_average_payload() -> None:
+    request = BacktestRunRequest.from_payload(
+        {
+            "dataset_id": DATASET_ID,
+            "start": "202608010100",
+            "end": "202608312359",
+            "run_id": "legacy-moving-average",
+            "fast_window": 20,
+            "slow_window": 60,
+            "order_quantity": "0.001",
+            "stop_loss_pct": "0.02",
+            "take_profit_pct": "0.02",
+            "warmup_bars": 60,
+        }
+    )
+
+    assert request.strategy_name == "moving_average"
+    assert request.interval == "1m"
+    assert request.strategy_parameters["fast_window"] == 20

@@ -20,6 +20,7 @@ from quant.application import (
     JobStatus,
     JobType,
 )
+from quant.strategies import required_history_bars, strategy_definitions
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = PROJECT_ROOT / "data"
@@ -70,6 +71,10 @@ def _minute(value: str, *, warmup: int = 0) -> str:
     return timestamp.strftime("%Y%m%d%H%M")
 
 
+def _interval_minutes(interval: str) -> int:
+    return {"1m": 1, "5m": 5, "15m": 15, "1h": 60}[interval]
+
+
 def _job_id() -> str:
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     return f"backtest-{timestamp}-{uuid4().hex[:8]}"
@@ -96,28 +101,72 @@ st.caption(
     f"warnings={selected.warning_count}"
 )
 
+definitions = strategy_definitions()
+strategy_by_label = {f"{item.display_name} · {item.name}": item for item in definitions}
+selected_strategy_label = st.selectbox("策略", tuple(strategy_by_label))
+selected_strategy = strategy_by_label[selected_strategy_label]
+interval = st.selectbox(
+    "决策周期",
+    selected_strategy.supported_intervals,
+    index=selected_strategy.supported_intervals.index(selected_strategy.recommended_interval),
+)
+st.caption(selected_strategy.description)
+
 with st.form("backtest-preview"):
     st.subheader("回测配置")
     identity = st.columns(3)
     identity[0].text_input("市场", value="Binance USDⓈ-M", disabled=True)
-    identity[1].text_input("标的 / 周期", value=f"{selected.symbol} / 1m", disabled=True)
-    identity[2].text_input("策略", value="moving_average (long-only)", disabled=True)
-    run_id = st.text_input("run_id", value=f"btc_usdm_{selected.month.replace('-', '')}_ma_v1")
+    identity[1].text_input("标的 / 周期", value=f"{selected.symbol} / {interval}", disabled=True)
+    identity[2].text_input("策略", value=selected_strategy.name, disabled=True)
+    run_id = st.text_input(
+        "run_id",
+        value=(
+            f"{selected.symbol.lower()}_{selected.month.replace('-', '')}_"
+            f"{selected_strategy.name}_v1"
+        ),
+    )
+    default_warmup = max(
+        selected_strategy.default_warmup_bars,
+        required_history_bars(
+            selected_strategy.name,
+            {parameter.name: parameter.default for parameter in selected_strategy.parameters},
+        )
+        - 1,
+    )
     time_columns = st.columns(3)
     start = time_columns[0].text_input(
-        "开始时间 (UTC YYYYMMDDHHMM)", value=_minute(selected.coverage_start, warmup=60)
+        "开始时间 (UTC YYYYMMDDHHMM)",
+        value=_minute(
+            selected.coverage_start,
+            warmup=default_warmup * _interval_minutes(interval),
+        ),
     )
     end = time_columns[1].text_input(
         "结束时间 (UTC YYYYMMDDHHMM)", value=_minute(selected.coverage_end)
     )
-    warmup_bars = int(time_columns[2].number_input("warmup_bars", min_value=0, value=60))
-    strategy_columns = st.columns(2)
-    fast_window = int(strategy_columns[0].number_input("fast_window", min_value=1, value=20))
-    slow_window = int(strategy_columns[1].number_input("slow_window", min_value=1, value=60))
-    order_quantity = st.text_input("order_quantity", value="0.001")
-    protection = st.columns(2)
-    stop_loss_pct = protection[0].text_input("stop_loss_pct", value="0.02")
-    take_profit_pct = protection[1].text_input("take_profit_pct", value="0.02")
+    warmup_bars = int(
+        time_columns[2].number_input("warmup_bars", min_value=0, value=default_warmup)
+    )
+    st.markdown("**策略参数**")
+    strategy_parameters: dict[str, object] = {}
+    parameter_columns = st.columns(2)
+    for index, parameter in enumerate(selected_strategy.parameters):
+        container = parameter_columns[index % 2]
+        if parameter.kind == "integer":
+            strategy_parameters[parameter.name] = int(
+                container.number_input(
+                    parameter.label,
+                    min_value=parameter.minimum or 1,
+                    value=int(parameter.default),
+                    key=f"strategy_parameter__{selected_strategy.name}__{parameter.name}",
+                )
+            )
+        else:
+            strategy_parameters[parameter.name] = container.text_input(
+                parameter.label,
+                value=str(parameter.default),
+                key=f"strategy_parameter__{selected_strategy.name}__{parameter.name}",
+            ).strip()
     execution = st.columns(4)
     initial_cash = execution[0].text_input("initial_cash (USDT)", value="10000")
     taker_fee_rate = execution[1].text_input("taker_fee_rate", value="0.0005")
@@ -132,11 +181,9 @@ if preview_submitted:
             start=start.strip(),
             end=end.strip(),
             run_id=run_id.strip(),
-            fast_window=fast_window,
-            slow_window=slow_window,
-            order_quantity=order_quantity.strip(),
-            stop_loss_pct=stop_loss_pct.strip(),
-            take_profit_pct=take_profit_pct.strip(),
+            strategy_name=selected_strategy.name,
+            strategy_parameters=strategy_parameters,
+            interval=interval,
             initial_cash=initial_cash.strip(),
             taker_fee_rate=taker_fee_rate.strip(),
             slippage_bps=slippage_bps.strip(),
@@ -172,7 +219,7 @@ if isinstance(preview_payload, dict) and isinstance(request_payload, dict):
         job_id = _job_id()
         job_service = _job_service()
         config_path = job_service.directory(job_id) / "resolved_config.json"
-        request = BacktestRunRequest(**request_payload)
+        request = BacktestRunRequest.from_payload(request_payload)
         try:
             # The preview may be stale by the time the user confirms it.
             current_preview = _control_service().preview(request)

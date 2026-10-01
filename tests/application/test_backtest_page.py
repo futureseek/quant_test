@@ -129,6 +129,21 @@ def test_backtest_page_rejects_invalid_strategy_windows(tmp_path: Path, monkeypa
     assert "fast_window" in app.error[0].value
 
 
+def test_backtest_page_selects_trend_breakout_and_renders_parameters(
+    tmp_path: Path, monkeypatch
+) -> None:
+    app = _configured_app(tmp_path, monkeypatch)
+    app.selectbox[1].set_value("短周期趋势通道突破 · trend_breakout").run(timeout=10)
+
+    assert not app.exception
+    assert app.selectbox[2].value == "5m"
+    labels = {item.label for item in app.number_input} | {item.label for item in app.text_input}
+    assert "channel_window" in labels
+    assert "ema_fast_window" in labels
+    assert "min_volume_ratio" in labels
+    assert "stop_loss_pct" in labels
+
+
 def _submit(app: AppTest) -> AppTest:
     app.button[0].click().run(timeout=10)
     app.checkbox[0].check().run(timeout=10)
@@ -140,7 +155,7 @@ def test_backtest_page_executes_job_and_restores_result(tmp_path: Path, monkeypa
 
     assert not app.exception
     assert app.success
-    assert "btc_usdm_202608_ma_v1" in app.success[0].value
+    assert "btcusdt_202608_moving_average_v1" in app.success[0].value
     assert not app.button[1].disabled
     job_directories = [
         path for path in (tmp_path / "jobs").iterdir() if not path.name.startswith(".")
@@ -172,7 +187,7 @@ def test_stale_preview_rejects_existing_run_before_creating_job(
     app = _configured_app(tmp_path, monkeypatch)
     app.button[0].click().run(timeout=10)
     app.checkbox[0].check().run(timeout=10)
-    (tmp_path / "backtests/btc_usdm_202608_ma_v1").mkdir(parents=True)
+    (tmp_path / "backtests/btcusdt_202608_moving_average_v1").mkdir(parents=True)
 
     app.button[1].click().run(timeout=10)
 

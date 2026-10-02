@@ -53,6 +53,11 @@ def test_update_performance_writes_long_short_open_trade_parquet(tmp_path: Path)
     assert summary.row(0, named=True)["profit_factor"] is None
     assert summary.row(0, named=True)["take_profit_count"] == 1
     assert summary.row(0, named=True)["stop_loss_count"] == 1
+    assert summary.row(0, named=True)["long_trade_count"] == 2
+    assert summary.row(0, named=True)["short_trade_count"] == 1
+    assert summary.row(0, named=True)["expectancy_net_pnl"] == Decimal("8.000000")
+    assert summary.row(0, named=True)["max_consecutive_wins"] == 2
+    assert summary.row(0, named=True)["max_consecutive_losses"] == 0
     assert summary.row(0, named=True)["quote_currency"] == "USDT"
     assert summary.row(0, named=True)["strategy_name"] == "moving_average"
     trades = pl.read_parquet(result.paths["trades"]).sort("trade_id")

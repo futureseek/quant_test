@@ -102,6 +102,23 @@ def calculate_summary_row(
     gross_pnls = [_decimal_required(record.gross_pnl) for record in closed]
     fees = [_decimal_required(record.total_fee) for record in closed]
     net_pnls = [_decimal_required(record.net_pnl) for record in closed]
+    winning_returns = [_decimal_required(record.calculated_return_rate) for record in winners]
+    losing_returns = [_decimal_required(record.calculated_return_rate) for record in losers]
+    long_closed_net_pnl = _sum_or_zero(
+        [
+            _decimal_required(record.net_pnl)
+            for record in closed
+            if record.raw.position_side == PositionSide.LONG
+        ]
+    )
+    short_closed_net_pnl = _sum_or_zero(
+        [
+            _decimal_required(record.net_pnl)
+            for record in closed
+            if record.raw.position_side == PositionSide.SHORT
+        ]
+    )
+    consecutive_wins, consecutive_losses = _max_consecutive_results(closed)
     total_losses = _sum_or_zero([_decimal_required(record.net_pnl) for record in losers])
     total_wins = _sum_or_zero([_decimal_required(record.net_pnl) for record in winners])
     account_metrics = calculate_account_metrics(
@@ -137,6 +154,20 @@ def calculate_summary_row(
         "win_rate": _ratio_or_none(len(winners), len(closed)),
         "profit_factor": _profit_factor(total_wins, total_losses),
         "mean_return_rate": _mean_or_none(return_rates),
+        "average_win_return_rate": _mean_or_none(winning_returns),
+        "average_loss_return_rate": _mean_or_none(losing_returns),
+        "win_loss_payoff_ratio": _payoff_ratio(winning_returns, losing_returns),
+        "expectancy_net_pnl": _mean_or_none(net_pnls),
+        "long_trade_count": sum(
+            record.raw.position_side == PositionSide.LONG for record in records
+        ),
+        "short_trade_count": sum(
+            record.raw.position_side == PositionSide.SHORT for record in records
+        ),
+        "long_closed_net_pnl": long_closed_net_pnl,
+        "short_closed_net_pnl": short_closed_net_pnl,
+        "max_consecutive_wins": consecutive_wins,
+        "max_consecutive_losses": consecutive_losses,
         "median_return_rate": _median_or_none(return_rates),
         "min_return_rate": _min_or_none(return_rates),
         "max_return_rate": _max_or_none(return_rates),
@@ -265,3 +296,31 @@ def _min_or_none(values: Sequence[Decimal]) -> Decimal | None:
 
 def _max_or_none(values: Sequence[Decimal]) -> Decimal | None:
     return None if not values else Decimal(quantize_decimal(max(values)))
+
+
+def _payoff_ratio(
+    winning_returns: Sequence[Decimal], losing_returns: Sequence[Decimal]
+) -> Decimal | None:
+    if not winning_returns or not losing_returns:
+        return None
+    average_win = sum(winning_returns, Decimal("0")) / Decimal(len(winning_returns))
+    average_loss = sum(losing_returns, Decimal("0")) / Decimal(len(losing_returns))
+    if average_loss >= 0:
+        return None
+    return Decimal(quantize_decimal(average_win / abs(average_loss)))
+
+
+def _max_consecutive_results(records: Sequence[TradePerformanceRecord]) -> tuple[int, int]:
+    max_wins = max_losses = wins = losses = 0
+    for record in records:
+        if record.result == TradeResult.WIN:
+            wins += 1
+            losses = 0
+        elif record.result == TradeResult.LOSS:
+            losses += 1
+            wins = 0
+        else:
+            wins = losses = 0
+        max_wins = max(max_wins, wins)
+        max_losses = max(max_losses, losses)
+    return max_wins, max_losses

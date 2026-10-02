@@ -12,7 +12,7 @@ import polars as pl
 
 from quant.core.trades import PositionSide, TradeStatus
 
-METRICS_SPEC_VERSION: Final = "1.0"
+METRICS_SPEC_VERSION: Final = "1.1"
 DECIMAL_TYPE: Final = pl.Decimal(precision=38, scale=6)
 PolarsSchemaType: TypeAlias = pl.DataType | type[pl.DataType]
 
@@ -107,6 +107,16 @@ PERFORMANCE_SUMMARY_SCHEMA: Final[dict[str, PolarsSchemaType]] = {
     "win_rate": DECIMAL_TYPE,
     "profit_factor": DECIMAL_TYPE,
     "mean_return_rate": DECIMAL_TYPE,
+    "average_win_return_rate": DECIMAL_TYPE,
+    "average_loss_return_rate": DECIMAL_TYPE,
+    "win_loss_payoff_ratio": DECIMAL_TYPE,
+    "expectancy_net_pnl": DECIMAL_TYPE,
+    "long_trade_count": pl.Int64,
+    "short_trade_count": pl.Int64,
+    "long_closed_net_pnl": DECIMAL_TYPE,
+    "short_closed_net_pnl": DECIMAL_TYPE,
+    "max_consecutive_wins": pl.Int64,
+    "max_consecutive_losses": pl.Int64,
     "median_return_rate": DECIMAL_TYPE,
     "min_return_rate": DECIMAL_TYPE,
     "max_return_rate": DECIMAL_TYPE,

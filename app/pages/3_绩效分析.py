@@ -72,6 +72,23 @@ def _render_run_summary(summary: dict[str, object]) -> None:
     second.metric("已平 / 未平", f"{summary['closed_trade_count']} / {summary['open_trade_count']}")
     third.metric("平均持仓 K 线", _format_decimal(summary["mean_holding_bars"]))
     fourth.metric("止盈 / 止损", f"{summary['take_profit_count']} / {summary['stop_loss_count']}")
+    first, second, third, fourth = st.columns(4)
+    first.metric("平均盈利收益率", _format_rate(summary.get("average_win_return_rate")))
+    second.metric("平均亏损收益率", _format_rate(summary.get("average_loss_return_rate")))
+    third.metric("盈亏收益比", _format_decimal(summary.get("win_loss_payoff_ratio")))
+    fourth.metric("每笔期望净收益", _format_decimal(summary.get("expectancy_net_pnl")))
+    first, second, third, fourth = st.columns(4)
+    first.metric(
+        "Long / Short 交易",
+        f"{summary.get('long_trade_count', '—')} / {summary.get('short_trade_count', '—')}",
+    )
+    second.metric("Long 净收益", _format_decimal(summary.get("long_closed_net_pnl")))
+    third.metric("Short 净收益", _format_decimal(summary.get("short_closed_net_pnl")))
+    fourth.metric(
+        "最大连续胜 / 负",
+        f"{summary.get('max_consecutive_wins', '—')} / "
+        f"{summary.get('max_consecutive_losses', '—')}",
+    )
 
 
 def _render_trade_table(frame: pl.DataFrame) -> None:
